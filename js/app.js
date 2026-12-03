@@ -40,11 +40,17 @@
 
   // ---------- Estado ----------
   function emptyState() {
-    return { version: 1, onboarded: false, demo: false, profile: null, plan: null, sessions: [], checkins: [], settings: { service: 'demo', endpoint: '' }, active: null };
+    return { version: 1, onboarded: false, demo: false, profile: null, plan: null, sessions: [], checkins: [], custom: [], customExercises: {}, settings: { service: 'demo', endpoint: '' }, active: null };
   }
   function load() {
-    try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.version === 1) return s; } catch (e) { /* datos corruptos: se empieza de cero */ }
+    try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.version === 1) return hydrate(s); } catch (e) { /* datos corruptos: se empieza de cero */ }
     return emptyState();
+  }
+  /** Completa campos de versiones anteriores y registra los ejercicios propios en el catálogo. */
+  function hydrate(s) {
+    s.custom = s.custom || []; s.customExercises = s.customExercises || {};
+    C.registerCustomExercises(s.customExercises);
+    return s;
   }
   let S = load();
   function save() {
@@ -56,7 +62,7 @@
     tab: 'hoy', stack: [], workoutOpen: false, sheet: null,
     progSeg: 'resumen', exMetric: 'e1rm', calMonth: C.startOfDay(new Date()),
     onb: { step: 0, draft: defaultDraft(), busy: false, error: null },
-    profileDraft: null, adj: null, checkin: null, serviceTest: null, busy: false,
+    profileDraft: null, adj: null, checkin: null, serviceTest: null, busy: false, ed: null, addTarget: 'workout',
   };
   function defaultDraft() {
     return { name: '', goal: null, level: null, days: [0, 2, 4], minutes: 60, equipment: ['barra', 'mancuernas', 'maquinas', 'poleas', 'banco', 'dominadas'], injuries: [], injuryNotes: '', bodyweight: '' };
@@ -123,7 +129,7 @@
   function navbar(title, opts) {
     opts = opts || {};
     return '<div class="sticky-top"><div class="navbar">' +
-      '<button class="nav-btn" data-a="back" aria-label="Atrás">' + I.back + (opts.backLabel || 'Atrás') + '</button>' +
+      '<button class="nav-btn" data-a="' + (opts.backAction || 'back') + '" aria-label="' + (opts.backLabel || 'Atrás') + '">' + (opts.backAction ? '' : I.back) + (opts.backLabel || 'Atrás') + '</button>' +
       '<div class="nav-title">' + esc(title) + '</div>' + (opts.right || '<span style="min-width:72px"></span>') + '</div></div>';
   }
   function empty(icon, title, text, action) {
@@ -131,7 +137,7 @@
   }
 
   // ---------- Campos de perfil compartidos (onboarding, perfil, ajustar plan) ----------
-  function draftOf(d) { return d === 'onb' ? ui.onb.draft : d === 'prof' ? ui.profileDraft : ui.adj.draft; }
+  function draftOf(d) { return d === 'onb' ? ui.onb.draft : d === 'prof' ? ui.profileDraft : d === 'ed' ? ui.ed.draft : ui.adj.draft; }
   function fGoal(d, p) {
     return '<div class="list" role="radiogroup" aria-label="Objetivo">' + Object.keys(C.GOALS).map(k => {
       const g = C.GOALS[k];
@@ -242,9 +248,9 @@
         '<p class="muted xs" style="margin:0 0 16px">' + next.exercises.length + ' ejercicios · ~' + Math.round(est / 5) * 5 + ' min · ' + g.phase.name + '</p>' +
         (!scheduledToday && !todayDone.length ? '<p class="xs muted" style="margin:-8px 0 14px">Hoy es día de descanso según tu plan, pero puedes entrenar si te viene mejor.</p>' : '') +
         '<button class="btn primary big block" data-a="start" data-v="' + next.id + '">Empezar entrenamiento</button>' +
-        '<button class="btn plain block mt8" data-a="pushDay" data-v="' + next.id + '">Ver ejercicios</button>';
+        '<div class="row mt8" style="gap:8px"><button class="btn plain grow" data-a="pushDay" data-v="' + next.id + '">Ver ejercicios</button><button class="btn plain grow" data-a="chooseWorkout">Otro entrenamiento</button></div>';
     } else {
-      h += '<span class="badge good">Semana completada</span><h3 class="mt8">¡Has hecho las ' + g.target + ' sesiones!</h3><p class="muted small">Descansa: la recuperación también construye progreso. Si quieres sumar una sesión extra, elígela en Plan.</p><button class="btn secondary block mt8" data-a="tab" data-v="plan">Ver el plan</button>';
+      h += '<span class="badge good">Semana completada</span><h3 class="mt8">¡Has hecho las ' + g.target + ' sesiones!</h3><p class="muted small">Descansa: la recuperación también construye progreso. Si quieres sumar una sesión extra, elígela aquí.</p><button class="btn secondary block mt8" data-a="chooseWorkout">Elegir entrenamiento</button>';
     }
     h += '</div>';
 
@@ -301,7 +307,11 @@
     // Sesiones
     h += '<div class="section-h"><h2>Sesiones</h2></div><div class="list">' + g.days.map(d =>
       '<button class="list-item" data-a="pushDay" data-v="' + d.id + '"><span class="grow"><span class="title" style="display:block">' + esc(d.name) + '</span><span class="sub">' + cap(C.WEEKDAY_NAMES[d.weekday] || '') + ' · ' + esc(d.focus) + '</span></span>' +
-      (d.done ? '<span class="badge good">✓ Hecha</span>' : (g.nextDay && g.nextDay.id === d.id ? '<span class="badge accent">Siguiente</span>' : '')) + '<span class="chev">›</span></button>').join('') + '</div>';
+      (d.edited ? '<span class="badge neutral">Editada</span>' : '') + (d.done ? '<span class="badge good">✓ Hecha</span>' : (g.nextDay && g.nextDay.id === d.id ? '<span class="badge accent">Siguiente</span>' : '')) + '<span class="chev">›</span></button>').join('') + '</div>' +
+      '<p class="group-foot">Toca una sesión y pulsa «Editar» para cambiar sus ejercicios, series, repeticiones o descansos.</p>';
+
+    // Mis entrenamientos
+    h += '<div class="section-h"><h2>Mis entrenamientos</h2>' + (S.custom.length ? '<button class="link" data-a="edNew">+ Crear</button>' : '') + '</div>' + customList();
 
     // Por qué este plan
     h += '<div class="section-h"><h2>Sobre tu plan</h2></div>' + sourceNotice(S.plan) + '<div class="card mt8"><p class="small" style="margin:0">' + esc(S.plan.why) + '</p>' +
@@ -326,19 +336,92 @@
       '<button class="btn primary block mt16" data-a="saveCheckin"' + (ok ? '' : ' disabled') + '>Guardar</button>' + (ok ? '' : '<p class="xs muted" style="text-align:center;margin:6px 0 0">Responde las tres preguntas para guardar.</p>') + '</div>';
   }
 
-  // ---------- Página: día del plan ----------
   const PAGES = {};
+  function customList() {
+    if (!S.custom.length) return '<div class="card"><h3 style="font-size:18px">Crea tu propio entrenamiento</h3><p class="small muted" style="margin:4px 0 14px">Elige los ejercicios, las series, las repeticiones y los descansos. Podrás ajustarlo cuando quieras y registrar tus marcas igual que en el plan.</p><button class="btn primary block" data-a="edNew">Crear entrenamiento</button></div>';
+    return '<div class="list">' + S.custom.map(w => {
+      const last = C.sortSessions(S.sessions).filter(s => s.dayId === 'c:' + w.id).pop();
+      return '<button class="list-item" data-a="pushCustom" data-v="' + w.id + '"><span class="grow"><span class="title" style="display:block">' + esc(w.name) + '</span><span class="sub">' + w.exercises.length + (w.exercises.length === 1 ? ' ejercicio' : ' ejercicios') + ' · ' + (last ? 'última vez ' + fmtDateShort(last.date) : 'sin hacer todavía') + '</span></span><span class="chev">›</span></button>';
+    }).join('') + '</div>';
+  }
+  /** Ejercicios de una rutina con sus objetivos y la carga sugerida. */
+  function exerciseCards(list, opts) {
+    return list.map((e, i) => {
+      const sug = e.suggestion || C.loadSuggestion(S.sessions, e);
+      return '<div class="card"><div class="row between" style="align-items:flex-start"><div class="grow"><div style="font-weight:700;font-size:18px">' + (i + 1) + '. ' + esc(C.exName(e.exId)) + '</div>' +
+        '<div class="ex-target"><span class="badge neutral">' + e.sets + ' series</span><span class="badge neutral">' + e.repsMin + (e.repsMax !== e.repsMin ? '–' + e.repsMax : '') + ' ' + unitOf(e.exId) + '</span>' + (opts && opts.rir ? '<span class="badge neutral">' + e.rir + ' en reserva</span>' : '') + '<span class="badge neutral">Descanso ' + mmss(e.rest) + '</span></div></div>' +
+        '<button class="icon-btn" data-a="pushEx" data-v="' + e.exId + '" aria-label="Historial de ' + esc(C.exName(e.exId)) + '">' + I.progress + '</button></div>' +
+        '<div class="sug ' + sug.kind + '">' + esc(sug.text) + '</div>' + (e.reason ? '<div class="xs muted mt8">' + esc(e.reason) + '</div>' : '') + '</div>';
+    }).join('');
+  }
+  const editBtn = (action, id) => '<button class="nav-btn strong" data-a="' + action + '" data-v="' + id + '">Editar</button>';
+
+  // ---------- Página: entrenamiento propio ----------
+  PAGES.custom = function (p) {
+    const w = S.custom.find(x => x.id === p.id);
+    if (!w) return navbar('Entrenamiento') + '<div class="screen">' + empty(I.dumbbell, 'Entrenamiento no encontrado', 'Puede que lo hayas eliminado.') + '</div>';
+    let h = navbar(w.name, { right: editBtn('edCustom', w.id) }) + '<div class="screen"><h1 class="large-title mt12">' + esc(w.name) + '</h1><p class="subtitle">Entrenamiento propio · ' + w.exercises.length + (w.exercises.length === 1 ? ' ejercicio' : ' ejercicios') + '</p>';
+    h += exerciseCards(w.exercises);
+    h += S.active ? '<button class="btn plain block big mt16" data-a="openWorkout">Continuar entrenamiento en curso</button>' :
+      '<button class="btn primary block big mt16" data-a="start" data-c="' + w.id + '">Empezar entrenamiento</button>';
+    h += '<button class="btn plain block mt8" data-a="edCustom" data-v="' + w.id + '">Editar ejercicios, series y descansos</button>';
+    return h + '</div>';
+  };
+
+  // ---------- Editor de entrenamientos (propios y sesiones del plan) ----------
+  function openEditor(kind, id) {
+    let draft;
+    if (kind === 'new') draft = { name: '', exercises: [] };
+    else if (kind === 'custom') draft = clone(S.custom.find(x => x.id === id));
+    else { const d = S.plan.days.find(x => x.id === id); draft = { name: d.name, focus: d.focus || '', exercises: clone(d.exercises) }; }
+    ui.ed = { kind, id, draft, orig: JSON.stringify(draft) };
+    push('edit', {});
+  }
+  const edDirty = () => ui.ed && JSON.stringify(ui.ed.draft) !== ui.ed.orig;
+  function stepper(i, k, val, label) {
+    return '<div class="step-row"><span class="step-label">' + label + '</span><div class="stepper" role="group" aria-label="' + label + '">' +
+      '<button data-a="edStep" data-i="' + i + '" data-k="' + k + '" data-d="-1" aria-label="Menos ' + label.toLowerCase() + '">−</button><span class="step-val">' + val + '</span>' +
+      '<button data-a="edStep" data-i="' + i + '" data-k="' + k + '" data-d="1" aria-label="Más ' + label.toLowerCase() + '">+</button></div></div>';
+  }
+  PAGES.edit = function () {
+    const ed = ui.ed; if (!ed) return navbar('Editar') + '<div class="screen"></div>';
+    const d = ed.draft, title = ed.kind === 'new' ? 'Nuevo entrenamiento' : ed.kind === 'plan' ? 'Editar sesión' : 'Editar entrenamiento';
+    let h = navbar(title, { backAction: 'edCancel', backLabel: 'Cancelar', right: '<button class="nav-btn strong" data-a="edSave">Guardar</button>' }) + '<div class="screen">';
+    h += '<h1 class="large-title mt12" style="font-size:30px">' + title + '</h1>';
+    h += '<label class="field-label mt16" for="ed-name">Nombre</label><input id="ed-name" class="field" maxlength="40" data-bind="ed.name" value="' + esc(d.name) + '" placeholder="Ej.: Pierna y glúteo">';
+    if (ed.kind === 'plan') h += '<label class="field-label mt16" for="ed-focus">Enfoque (opcional)</label><input id="ed-focus" class="field" maxlength="60" data-bind="ed.focus" value="' + esc(d.focus) + '" placeholder="Ej.: Empuje y tirón horizontal">';
+    h += '<div class="section-h"><h2>Ejercicios</h2><span class="xs muted">' + d.exercises.length + '</span></div>';
+    if (!d.exercises.length) h += '<div class="card small muted">Todavía no hay ejercicios. Añade el primero con el botón de abajo.</div>';
+    h += d.exercises.map((e, i) => '<div class="ed-card"><div class="row" style="align-items:flex-start;gap:4px"><div class="grow" style="padding-top:10px"><div class="ex-name" style="font-size:17px;font-weight:700">' + (i + 1) + '. ' + esc(C.exName(e.exId)) + '</div></div>' +
+      '<button class="icon-btn sm" data-a="edMove" data-i="' + i + '" data-d="-1" aria-label="Subir"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+      '<button class="icon-btn sm" data-a="edMove" data-i="' + i + '" data-d="1" aria-label="Bajar"' + (i === d.exercises.length - 1 ? ' disabled' : '') + '>↓</button>' +
+      '<button class="icon-btn sm danger" data-a="edRemove" data-i="' + i + '" aria-label="Quitar ' + esc(C.exName(e.exId)) + '">✕</button></div>' +
+      stepper(i, 'sets', e.sets, 'Series') + stepper(i, 'repsMin', e.repsMin, unitOf(e.exId) === 's' ? 'Segundos mín.' : 'Reps mínimas') + stepper(i, 'repsMax', e.repsMax, unitOf(e.exId) === 's' ? 'Segundos máx.' : 'Reps máximas') + stepper(i, 'rest', mmss(e.rest), 'Descanso') + '</div>').join('');
+    h += '<button class="btn secondary block big mt16" data-a="edAddEx">+ Añadir ejercicio</button>';
+    h += '<p class="group-foot">Cuando llegues a las repeticiones máximas en todas las series, la app te propondrá subir el peso.</p>';
+    h += '<button class="btn primary block big mt24" data-a="edSave">Guardar</button>';
+    if (ed.kind === 'custom') h += '<button class="btn danger block mt12" data-a="edDelete">Eliminar entrenamiento</button>';
+    if (ed.kind === 'plan') h += '<p class="group-foot" style="text-align:center">El cambio se guarda en tu plan. Si más adelante generas un plan nuevo, esta edición se sustituirá.</p>';
+    return h + '</div>';
+  };
+  function chooseSheet() {
+    const g = guide();
+    return '<div class="navbar"><span style="min-width:72px"></span><div class="nav-title">Elegir entrenamiento</div><button class="nav-btn strong" data-a="closeSheet">Cerrar</button></div>' +
+      '<div class="group-label">Tu plan</div><div class="list">' + g.days.map(d => '<button class="list-item" data-a="start" data-v="' + d.id + '"><span class="grow"><span class="title" style="display:block">' + esc(d.name) + '</span><span class="sub">' + esc(d.focus || '') + '</span></span>' + (d.done ? '<span class="badge good">✓ Hecha</span>' : '') + '<span class="chev">›</span></button>').join('') + '</div>' +
+      '<div class="group-label">Mis entrenamientos</div>' + (S.custom.length ? '<div class="list">' + S.custom.map(w => '<button class="list-item" data-a="start" data-c="' + w.id + '"><span class="grow"><span class="title" style="display:block">' + esc(w.name) + '</span><span class="sub">' + w.exercises.length + ' ejercicios</span></span><span class="chev">›</span></button>').join('') + '</div>' : '<p class="small muted" style="margin:0 16px">Aún no has creado ninguno.</p>') +
+      '<button class="btn secondary block mt16" data-a="edNew">+ Crear entrenamiento</button>';
+  }
+
+  // ---------- Página: día del plan ----------
   PAGES.day = function (p) {
     const g = guide(); const d = g.days.find(x => x.id === p.id);
     if (!d) return navbar('Sesión') + '<div class="screen">' + empty(I.plan, 'Sesión no encontrada', 'El plan ha cambiado. Vuelve a la pestaña Plan.') + '</div>';
-    let h = navbar(d.name) + '<div class="screen"><h1 class="large-title mt12">' + esc(d.name) + '</h1><p class="subtitle">' + cap(C.WEEKDAY_NAMES[d.weekday] || '') + ' · ' + esc(d.focus) + ' · ' + g.phase.name + '</p>';
-    h += d.exercises.map((e, i) => '<div class="card"><div class="row between" style="align-items:flex-start"><div class="grow"><div style="font-weight:700;font-size:18px">' + (i + 1) + '. ' + esc(C.exName(e.exId)) + '</div>' +
-      '<div class="ex-target"><span class="badge neutral">' + e.sets + ' series</span><span class="badge neutral">' + e.repsMin + '–' + e.repsMax + ' ' + unitOf(e.exId) + '</span><span class="badge neutral">' + e.rir + ' en reserva</span><span class="badge neutral">Descanso ' + mmss(e.rest) + '</span></div></div>' +
-      '<button class="icon-btn" data-a="pushEx" data-v="' + e.exId + '" aria-label="Historial de ' + esc(C.exName(e.exId)) + '">' + I.progress + '</button></div>' +
-      '<div class="sug ' + e.suggestion.kind + '">' + esc(e.suggestion.text) + '</div><div class="xs muted mt8">' + esc(e.reason || '') + '</div></div>').join('');
+    let h = navbar(d.name, { right: editBtn('edPlan', d.id) }) + '<div class="screen"><h1 class="large-title mt12">' + esc(d.name) + '</h1><p class="subtitle">' + cap(C.WEEKDAY_NAMES[d.weekday] || '') + (d.focus ? ' · ' + esc(d.focus) : '') + ' · ' + g.phase.name + (d.edited ? ' · editada por ti' : '') + '</p>';
+    h += exerciseCards(d.exercises, { rir: true });
     h += '<p class="group-foot">«En reserva»: repeticiones que podrías hacer de más al terminar la serie (RIR). 0 = al fallo.</p>';
     h += S.active ? '<button class="btn plain block big mt16" data-a="openWorkout">Continuar entrenamiento en curso</button>' :
       '<button class="btn primary block big mt16" data-a="start" data-v="' + d.id + '">' + (d.done ? 'Repetir esta sesión' : 'Empezar esta sesión') + '</button>';
+    h += '<button class="btn plain block mt8" data-a="edPlan" data-v="' + d.id + '">Editar ejercicios, series y descansos</button>';
     return h + '</div>';
   };
 
@@ -351,6 +434,15 @@
       motivation: C.motivation(S, d), exercises: d.exercises.map(makeActiveEx),
     };
     ui.workoutOpen = true; ui.stack = []; save(); render({ top: true });
+  }
+  function startCustom(id) {
+    const w = S.custom.find(x => x.id === id);
+    if (!w) return toast('No se encontró el entrenamiento.', 'error');
+    S.active = {
+      id: C.uid(), dayId: 'c:' + w.id, planId: null, title: w.name, startedAt: new Date().toISOString(), note: '', rest: null, showMsg: true,
+      motivation: C.motivation(S, null), exercises: w.exercises.map(e => makeActiveEx(Object.assign({}, e, { suggestion: C.loadSuggestion(S.sessions, e) }))),
+    };
+    closeSheet(); ui.workoutOpen = true; ui.stack = []; save(); render({ top: true });
   }
   function makeActiveEx(pe) {
     const hist = C.exerciseHistory(S.sessions, pe.exId); const last = hist[hist.length - 1];
@@ -662,7 +754,8 @@
     }).join('') + '</div>';
     if (s.note) h += '<div class="section-h"><h2>Notas</h2></div><div class="card small">' + esc(s.note) + '</div>';
     if (s.feeling) h += '<p class="small muted mt16">Sensación: ' + ['Muy mal', 'Mal', 'Normal', 'Bien', 'Genial'][s.feeling - 1] + ' (' + s.feeling + '/5)</p>';
-    h += '<button class="btn danger block mt24" data-a="deleteSession" data-v="' + s.id + '">Eliminar sesión</button>';
+    h += '<button class="btn secondary block mt24" data-a="saveAsCustom" data-v="' + s.id + '">Guardar como entrenamiento propio</button>';
+    h += '<button class="btn danger block mt12" data-a="deleteSession" data-v="' + s.id + '">Eliminar sesión</button>';
     return h + '</div>';
   };
 
@@ -707,7 +800,7 @@
   function adjustSheet() {
     const a = ui.adj, p = a.draft;
     let h = '<div class="navbar"><button class="nav-btn" data-a="closeSheet">Cancelar</button><div class="nav-title">Ajustar plan</div><span style="min-width:72px"></span></div>' +
-      '<p class="small muted" style="margin:8px 4px 0">Cambia lo que sea distinto ahora. Se creará un plan nuevo y empezará un ciclo de 4 semanas. Tu historial y tus récords se mantienen, y las cargas se sugieren a partir de ellos.</p>' +
+      '<p class="small muted" style="margin:8px 4px 0">Cambia lo que sea distinto ahora. Se creará un plan nuevo y empezará un ciclo de 4 semanas. Tu historial y tus récords se mantienen, y las cargas se sugieren a partir de ellos.' + (S.plan.days.some(d => d.edited) ? ' <b>Las sesiones que has editado se sustituirán</b>; tus entrenamientos propios no cambian.' : '') + '</p>' +
       '<div class="group-label">Días disponibles</div><div class="card">' + fDays('adj', p) + '<div class="field-label mt16">Duración</div>' + fMinutes('adj', p) + '</div>' +
       '<div class="group-label">Lesiones o molestias</div><div class="card">' + fInjuries('adj', p) + '</div>' +
       '<div class="group-label">Equipamiento</div>' + fEquipment('adj', p) +
@@ -740,9 +833,17 @@
   }
   function addExSheet() {
     const groups = {};
-    Object.keys(C.EXERCISES).filter(id => C.available(id, S.profile)).forEach(id => { const p = C.EXERCISES[id].pattern; (groups[p] = groups[p] || []).push(id); });
+    const ids = Object.keys(C.EXERCISES).sort((a, b) => (C.EXERCISES[a].custom ? -1 : 0) - (C.EXERCISES[b].custom ? -1 : 0));
+    ids.forEach(id => { const p = C.EXERCISES[id].pattern; (groups[p] = groups[p] || []).push(id); });
+    const order = ['custom'].concat(Object.keys(groups).filter(p => p !== 'custom'));
     return '<div class="navbar"><button class="nav-btn" data-a="closeSheet">Cancelar</button><div class="nav-title">Añadir ejercicio</div><span style="min-width:72px"></span></div>' +
-      Object.keys(groups).map(p => '<div class="group-label">' + cap(C.PATTERN_LABEL[p]) + '</div><div class="list">' + groups[p].map(id => '<button class="list-item" data-a="addExGo" data-v="' + id + '"><span class="title">' + esc(C.exName(id)) + '</span><span class="chev">+</span></button>').join('') + '</div>').join('');
+      '<input id="ex-search" class="field mt8" type="search" placeholder="Buscar ejercicio" aria-label="Buscar ejercicio" autocomplete="off">' +
+      order.filter(p => groups[p]).map(p => '<div class="ex-group" data-group="' + p + '"><div class="group-label">' + cap(C.PATTERN_LABEL[p] || p) + '</div><div class="list">' + groups[p].map(id => {
+        const ok = C.available(id, S.profile);
+        return '<button class="list-item" data-a="addExGo" data-v="' + id + '" data-name="' + esc(C.exName(id).toLowerCase()) + '"><span class="grow"><span class="title" style="display:block">' + esc(C.exName(id)) + '</span>' + (ok ? '' : '<span class="sub">No encaja con tu material o tus lesiones</span>') + '</span><span class="chev">+</span></button>';
+      }).join('') + '</div></div>').join('') +
+      '<div class="group-label">¿No está en la lista?</div><div class="card"><label class="field-label" for="new-ex-name">Crea tu propio ejercicio</label><input id="new-ex-name" class="field" style="background:var(--fill)" maxlength="60" placeholder="Ej.: Remo en máquina Hammer" autocomplete="off">' +
+      '<button class="btn secondary block mt12" data-a="newEx">Crear y añadir</button></div>';
   }
 
   // ---------- Acciones ----------
@@ -752,6 +853,61 @@
     pushDay: el => push('day', { id: el.dataset.v }),
     pushEx: el => { closeSheet(); push('ex', { id: el.dataset.v }); },
     pushSession: el => push('session', { id: el.dataset.v }),
+    pushCustom: el => push('custom', { id: el.dataset.v }),
+    chooseWorkout: () => openSheet(chooseSheet, { full: true }),
+    edNew: () => { closeSheet(); openEditor('new'); },
+    edCustom: el => openEditor('custom', el.dataset.v),
+    edPlan: el => openEditor('plan', el.dataset.v),
+    edCancel: async () => {
+      if (edDirty() && !(await confirmDialog('¿Descartar los cambios?', 'Lo que has modificado en este entrenamiento no se guardará.', 'Descartar', true))) return;
+      ui.ed = null; back();
+    },
+    edStep: el => { const i = +el.dataset.i; ui.ed.draft.exercises[i] = C.stepExercise(ui.ed.draft.exercises[i], el.dataset.k, +el.dataset.d); render(); },
+    edMove: el => {
+      const i = +el.dataset.i, j = i + +el.dataset.d, ex = ui.ed.draft.exercises;
+      if (j < 0 || j >= ex.length) return;
+      [ex[i], ex[j]] = [ex[j], ex[i]]; render();
+    },
+    edRemove: el => { const ex = ui.ed.draft.exercises.splice(+el.dataset.i, 1)[0]; render(); toast('Quitado: ' + C.exName(ex.exId)); },
+    edAddEx: () => { ui.addTarget = 'editor'; openSheet(addExSheet, { full: true }); },
+    edSave: () => {
+      const ed = ui.ed, d = ed.draft; d.name = (d.name || '').trim(); if (d.focus != null) d.focus = d.focus.trim();
+      const errs = C.validateWorkout(d); if (errs.length) return toast(errs[0], 'error');
+      let msg;
+      if (ed.kind === 'plan') {
+        const day = S.plan.days.find(x => x.id === ed.id);
+        Object.assign(day, { name: d.name, focus: d.focus, exercises: d.exercises, edited: true });
+        msg = 'Sesión del plan actualizada';
+      } else if (ed.kind === 'custom') {
+        Object.assign(S.custom.find(x => x.id === ed.id), d, { updatedAt: new Date().toISOString() });
+        msg = 'Entrenamiento actualizado';
+      } else {
+        const w = Object.assign({ id: 'w_' + C.uid(), createdAt: new Date().toISOString() }, d);
+        S.custom.push(w); ed.id = w.id; msg = 'Entrenamiento creado';
+      }
+      save(); const kind = ed.kind, id = ed.id; ui.ed = null; ui.stack.pop();
+      if (kind === 'new') ui.stack.push({ page: 'custom', id });
+      render({ top: true }); toast(msg, 'success');
+    },
+    edDelete: async () => {
+      const w = S.custom.find(x => x.id === ui.ed.id);
+      if (!(await confirmDialog('¿Eliminar «' + w.name + '»?', 'Se borra la rutina. Las sesiones que ya registraste con ella se mantienen en tu historial.', 'Eliminar', true))) return;
+      S.custom = S.custom.filter(x => x.id !== w.id); save(); ui.ed = null;
+      ui.stack = ui.stack.filter(x => !(x.page === 'custom' && x.id === w.id) && x.page !== 'edit'); render({ top: true }); toast('Entrenamiento eliminado');
+    },
+    newEx: () => {
+      const input = $('#new-ex-name');
+      let id;
+      try { const r = C.makeCustomExercise(input.value); id = r.id; S.customExercises[id] = r.def; C.registerCustomExercises({ [id]: r.def }); save(); }
+      catch (e) { if (e.existingId) id = e.existingId; else { toast(e.message, 'error'); input.focus(); return; } }
+      A.addExGo({ dataset: { v: id } });
+    },
+    saveAsCustom: el => {
+      const s = S.sessions.find(x => x.id === el.dataset.v), w = C.workoutFromSession(s);
+      if (!w.exercises.length) return toast('Esta sesión no tiene series completadas.', 'error');
+      S.custom.push(w); save(); ui.stack.push({ page: 'custom', id: w.id }); render({ top: true });
+      toast('Guardado en Mis entrenamientos. Puedes ajustarlo con «Editar».', 'success');
+    },
     progSeg: el => { ui.progSeg = el.dataset.v; if (ui.tab !== 'progreso' || ui.stack.length) { ui.tab = 'progreso'; ui.stack = []; render({ top: true }); } else render(); },
     exMetric: el => { ui.exMetric = el.dataset.v; render(); },
     calMove: el => { const m = new Date(ui.calMonth); m.setDate(1); m.setMonth(m.getMonth() + +el.dataset.v); ui.calMonth = m; render(); },
@@ -781,14 +937,14 @@
     },
     onbUseDemo: () => { S.settings.service = 'demo'; save(); A.onbGenerate(); },
     onbFinish: () => { S.onboarded = true; S.demo = false; save(); ui.tab = 'hoy'; render({ top: true }); toast('¡Plan listo! Empieza cuando quieras.', 'success'); },
-    loadDemo: () => { S = window.demoState(); save(); ui.tab = 'hoy'; ui.stack = []; render({ top: true }); toast('Datos de ejemplo cargados', 'success'); },
+    loadDemo: () => { S = hydrate(window.demoState()); save(); ui.tab = 'hoy'; ui.stack = []; render({ top: true }); toast('Datos de ejemplo cargados', 'success'); },
     loadDemoConfirm: async () => {
       if (!(await confirmDialog('¿Cargar datos de ejemplo?', 'Se sustituirán tu perfil, tu plan y tu historial actuales por datos de demostración.', 'Cargar', true))) return;
       A.loadDemo();
     },
     wipe: async () => {
       if (!(await confirmDialog('¿Borrar todos los datos?', 'Se eliminarán tu perfil, tu plan y ' + S.sessions.length + ' sesiones. No se puede deshacer.', 'Borrar todo', true))) return;
-      S = emptyState(); save(); ui.onb = { step: 0, draft: defaultDraft(), busy: false, error: null }; ui.stack = []; ui.tab = 'hoy'; render({ top: true }); toast('Datos borrados');
+      S = hydrate(emptyState()); save(); ui.onb = { step: 0, draft: defaultDraft(), busy: false, error: null }; ui.stack = []; ui.tab = 'hoy'; render({ top: true }); toast('Datos borrados');
     },
 
     // Campos de perfil
@@ -807,8 +963,9 @@
 
     // Hoy / plan
     start: async el => {
+      closeSheet();
       if (S.active) { const r = await alertDialog('Ya tienes un entrenamiento en curso', '«' + S.active.title + '» sigue abierto.', [{ text: 'Cancelar', value: 0, style: 'cancel' }, { text: 'Continuar', value: 1, style: 'default' }]); if (r) A.openWorkout(); return; }
-      startWorkout(el.dataset.v);
+      if (el.dataset.c) startCustom(el.dataset.c); else startWorkout(el.dataset.v);
     },
     rate: el => { ui.checkin[el.dataset.k] = +el.dataset.v; render(); },
     editCheckin: () => { const c = C.latestCheckin(S.checkins, new Date()); ui.checkin = { sleep: c.sleep, energy: c.energy, soreness: c.soreness }; render(); },
@@ -858,9 +1015,15 @@
       S.active.exercises[ei] = makeActiveEx(pe);
       closeSheet(); save(); render(); toast('Cambiado por ' + C.exName(id));
     },
-    addExercise: () => openSheet(addExSheet, { full: true }),
+    addExercise: () => { ui.addTarget = 'workout'; openSheet(addExSheet, { full: true }); },
     addExGo: el => {
       const id = el.dataset.v, g = C.GOALS[S.profile.goal];
+      if (ui.addTarget === 'editor' && ui.ed) {
+        ui.ed.draft.exercises.push({ exId: id, sets: 3, repsMin: C.EXERCISES[id].unit === 's' ? 30 : g.reps[0], repsMax: C.EXERCISES[id].unit === 's' ? 45 : g.reps[1], rir: g.rir, rest: g.restAcc, main: false });
+        closeSheet(); render(); toast('Añadido: ' + C.exName(id));
+        setTimeout(() => { const b = document.querySelector('[data-a="edAddEx"]'); if (b) b.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 50);
+        return;
+      }
       const pe = { exId: id, sets: 3, repsMin: g.reps[0], repsMax: g.reps[1], rir: g.rir, rest: g.restAcc };
       pe.suggestion = C.loadSuggestion(S.sessions, pe);
       S.active.exercises.push(makeActiveEx(pe)); closeSheet(); save(); render();
@@ -940,6 +1103,12 @@
   });
   document.addEventListener('input', e => {
     const el = e.target;
+    if (el.id === 'ex-search') {
+      const q = el.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      document.querySelectorAll('.sheet [data-name]').forEach(b => { b.hidden = q && !b.dataset.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q); });
+      document.querySelectorAll('.sheet .ex-group').forEach(g => { g.hidden = !g.querySelector('[data-name]:not([hidden])'); });
+      return;
+    }
     if (el.dataset.bind) {
       const [d, k] = el.dataset.bind.split('.');
       if (d === 'settings') { S.settings[k] = el.value.trim(); ui.serviceTest = null; save(); return; }

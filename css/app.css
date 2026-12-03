@@ -318,3 +318,16 @@ textarea.field { min-height: 88px; resize: vertical; line-height: 1.4; }
   .set-grid > :nth-child(2) { display: none; }
   .large-title { font-size: 30px; }
 }
+
+/* Editor de entrenamientos */
+.ed-card { background: var(--card); border-radius: var(--radius-lg); padding: 8px 12px 10px 16px; margin-top: 12px; }
+.icon-btn.sm { min-width: 40px; min-height: 40px; font-size: 18px; font-weight: 600; color: var(--text-2); }
+.icon-btn.danger { color: var(--bad); }
+.icon-btn[disabled] { opacity: .25; pointer-events: none; }
+.step-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; border-top: .5px solid var(--sep); }
+.step-row:first-of-type { margin-top: 6px; }
+.step-label { font-size: 16px; }
+.stepper { display: flex; align-items: center; background: var(--fill); border-radius: 12px; overflow: hidden; flex: none; }
+.stepper button { width: 48px; height: 44px; font-size: 24px; font-weight: 500; color: var(--accent-ink); }
+.stepper button:active { background: var(--fill-2); }
+.step-val { min-width: 52px; text-align: center; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }

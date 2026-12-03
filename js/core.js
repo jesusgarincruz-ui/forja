@@ -68,7 +68,7 @@
   const PATTERN_LABEL = {
     squat: 'sentadilla', hinge: 'bisagra de cadera', hpush: 'empuje horizontal', vpush: 'empuje vertical',
     hpull: 'tirón horizontal', vpull: 'tirón vertical', lunge: 'trabajo unilateral de pierna',
-    biceps: 'bíceps', triceps: 'tríceps', core: 'core', calves: 'gemelos',
+    biceps: 'bíceps', triceps: 'tríceps', core: 'core', calves: 'gemelos', custom: 'ejercicios propios',
   };
 
   // Plantillas de días por división. Orden = prioridad (los primeros se mantienen si la sesión es corta).
@@ -520,6 +520,62 @@
     return out;
   }
 
+  // ---------- Entrenamientos y ejercicios propios ----------
+  const LIMITS = { sets: [1, 10], reps: [1, 100], rest: [0, 600] };
+
+  /** Añade al catálogo los ejercicios creados por el usuario. */
+  function registerCustomExercises(map) {
+    Object.keys(map || {}).forEach(id => {
+      EXERCISES[id] = Object.assign({ pattern: 'custom', equip: [], avoid: [], main: false, inc: 2.5, custom: true }, map[id]);
+    });
+  }
+
+  /** Crea la definición de un ejercicio propio. Lanza un error legible si el nombre no vale. */
+  function makeCustomExercise(name) {
+    const n = String(name || '').trim().replace(/\s+/g, ' ');
+    if (n.length < 2) throw new Error('Escribe un nombre de al menos 2 letras.');
+    if (n.length > 60) throw new Error('El nombre es demasiado largo (máximo 60 caracteres).');
+    const dup = Object.keys(EXERCISES).find(id => EXERCISES[id].name.toLowerCase() === n.toLowerCase());
+    if (dup) { const e = new Error('Ya existe «' + EXERCISES[dup].name + '».'); e.existingId = dup; throw e; }
+    return { id: 'u_' + uid(), def: { name: n, pattern: 'custom', equip: [], avoid: [], main: false, inc: 2.5, custom: true } };
+  }
+
+  /** Errores de un entrenamiento (vacío = válido). Sirve para rutinas propias y sesiones del plan editadas. */
+  function validateWorkout(w) {
+    const errs = [];
+    if (!w || !String(w.name || '').trim()) errs.push('Ponle un nombre al entrenamiento.');
+    if (!w || !Array.isArray(w.exercises) || !w.exercises.length) { errs.push('Añade al menos un ejercicio.'); return errs; }
+    w.exercises.forEach((e, i) => {
+      const n = (EXERCISES[e.exId] && EXERCISES[e.exId].name) || ('ejercicio ' + (i + 1));
+      if (!EXERCISES[e.exId]) errs.push('El ejercicio ' + (i + 1) + ' no existe en el catálogo.');
+      if (!(e.sets >= LIMITS.sets[0] && e.sets <= LIMITS.sets[1])) errs.push(n + ': las series deben estar entre 1 y 10.');
+      if (!(e.repsMin >= LIMITS.reps[0] && e.repsMax <= LIMITS.reps[1] && e.repsMax >= e.repsMin)) errs.push(n + ': revisa el rango de repeticiones.');
+      if (!(e.rest >= LIMITS.rest[0] && e.rest <= LIMITS.rest[1])) errs.push(n + ': el descanso debe estar entre 0 y 10 minutos.');
+    });
+    return errs;
+  }
+
+  /** Ajusta un campo de un ejercicio con un paso, respetando límites y que mín ≤ máx. Devuelve el ejercicio modificado. */
+  function stepExercise(e, key, delta) {
+    const x = Object.assign({}, e);
+    const clamp = (v, [lo, hi]) => Math.max(lo, Math.min(hi, v));
+    if (key === 'sets') x.sets = clamp(x.sets + delta, LIMITS.sets);
+    else if (key === 'rest') x.rest = clamp(x.rest + delta * 15, LIMITS.rest);
+    else if (key === 'repsMin') { x.repsMin = clamp(x.repsMin + delta, LIMITS.reps); if (x.repsMax < x.repsMin) x.repsMax = x.repsMin; }
+    else if (key === 'repsMax') { x.repsMax = clamp(x.repsMax + delta, LIMITS.reps); if (x.repsMin > x.repsMax) x.repsMin = x.repsMax; }
+    return x;
+  }
+
+  /** Convierte una sesión registrada en un entrenamiento reutilizable. */
+  function workoutFromSession(session) {
+    const exercises = session.exercises.filter(e => doneSets(e).length).map(e => {
+      const reps = doneSets(e).map(s => s.reps);
+      const lo = Math.min.apply(null, reps), hi = Math.max.apply(null, reps);
+      return { exId: e.exId, sets: Math.min(10, doneSets(e).length), repsMin: lo, repsMax: Math.max(hi, lo), rir: 2, rest: 90, main: false };
+    });
+    return { id: 'w_' + uid(), name: session.title, exercises, createdAt: new Date().toISOString() };
+  }
+
   // ---------- Servicio de planificación ----------
   /**
    * Contrato con un servicio externo de IA (ver API.md).
@@ -545,6 +601,7 @@
     validateProfile, generatePlanLocal, validatePlan, alternatives, candidates, available,
     cycleWeek, recoveryScore, latestCheckin, loadSuggestion, isStalled, weeklyGuide,
     motivation, weekStreak, weeklyStats, buildPlanRequest,
+    registerCustomExercises, makeCustomExercise, validateWorkout, stepExercise, workoutFromSession,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Core = api;
