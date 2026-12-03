@@ -13,7 +13,8 @@ export interface AIRequest {
 export interface AIResult { text: string; tokensIn: number; tokensOut: number; provider: string; model: string }
 export type AIErrorKind = 'config' | 'quota' | 'timeout' | 'blocked' | 'provider';
 export class AIError extends Error {
-  constructor(message: string, public kind: AIErrorKind, public status = 0) { super(message); }
+  kind: AIErrorKind; status: number;
+  constructor(message: string, kind: AIErrorKind, status = 0) { super(message); this.kind = kind; this.status = status; }
 }
 export interface AIProvider { name: string; model: string; configured: boolean; generate(req: AIRequest): Promise<AIResult> }
 

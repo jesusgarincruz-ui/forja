@@ -7,10 +7,11 @@
 // - Los registros de errores solo contienen la acción y un código, nunca datos del usuario.
 // Mismo código de estadísticas que la app, fijado a una versión concreta (commit) del repositorio.
 // Al cambiar core.js o analysis.js: publicar la app, actualizar el commit aquí y volver a desplegar.
-import 'https://cdn.jsdelivr.net/gh/jesusgarincruz-ui/forja@b9bdf37912385bcd15b5a396ed517770f31caae9/js/core.js';
-import 'https://cdn.jsdelivr.net/gh/jesusgarincruz-ui/forja@b9bdf37912385bcd15b5a396ed517770f31caae9/js/analysis.js';
+import 'https://cdn.jsdelivr.net/gh/jesusgarincruz-ui/forja@ccf629a93f84f8623ca5fe1a111cb875abbbcc6b/js/core.js';
+import 'https://cdn.jsdelivr.net/gh/jesusgarincruz-ui/forja@ccf629a93f84f8623ca5fe1a111cb875abbbcc6b/js/analysis.js';
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { AIError, getProvider } from './ai.ts';
+import { HEALTH_RE, HEALTH_RULE, SYSTEM_CHAT, SYSTEM_RECS, numbersOk, parseJson } from './prompts.ts';
 
 // deno-lint-ignore no-explicit-any
 const G = globalThis as any;
@@ -34,7 +35,10 @@ function cors(req: Request) {
     'Vary': 'Origin',
   };
 }
-class HttpError extends Error { constructor(public status: number, message: string, public code = 'error') { super(message); } }
+class HttpError extends Error {
+  status: number; code: string;
+  constructor(status: number, message: string, code = 'error') { super(message); this.status = status; this.code = code; }
+}
 
 // ---------- Datos del usuario (siempre con su propio token: RLS) ----------
 // deno-lint-ignore no-explicit-any
@@ -50,7 +54,7 @@ async function loadState(db: SupabaseClient) {
   const [w, p, s] = await Promise.all([
     db.from('workouts').select('data').order('date', { ascending: true }).limit(5000),
     db.from('profiles').select('*').maybeSingle(),
-    db.from('user_state').select('plan, checkins, custom_exercises').maybeSingle(),
+    db.from('user_state').select('plan, checkins, custom_exercises, coach').maybeSingle(),
   ]);
   if (w.error || p.error || s.error) throw new HttpError(500, 'No se pudieron leer tus datos.', 'db');
   return {
@@ -59,6 +63,7 @@ async function loadState(db: SupabaseClient) {
     plan: s.data?.plan ?? null,
     checkins: s.data?.checkins ?? [],
     customExercises: s.data?.custom_exercises ?? {},
+    coach: s.data?.coach ?? {},
   };
 }
 /** Registra los ejercicios propios solo durante el cálculo y los retira después (el proceso se comparte entre peticiones). */
@@ -84,6 +89,13 @@ async function recordUsage(userId: string, tin: number, tout: number) {
   await admin.rpc('ai_usage_add', { p_user: userId, p_in: tin, p_out: tout });
 }
 
+function requireConsent(state: { profile: { aiConsentAt?: string } | null }) {
+  if (!state.profile) throw new HttpError(409, 'Aún no hay datos de tu perfil en la nube. Sincroniza desde Perfil y vuelve a probar.', 'no_profile');
+  if (!state.profile.aiConsentAt) throw new HttpError(403, 'Antes de usar el AI Coach tienes que aceptar el tratamiento de tus datos.', 'consent');
+}
+const MAX_MEMORY = 12;
+const clean = (t: unknown, max: number) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
 // ---------- Acciones ----------
 // deno-lint-ignore no-explicit-any
 type Ctx = { user: { id: string; email?: string }; db: SupabaseClient; body: any };
@@ -93,6 +105,112 @@ const ACTIONS: Record<string, (c: Ctx) => Promise<unknown>> = {
     const p = getProvider();
     const u = await usageToday(user.id);
     return { aiConfigured: p.configured, provider: p.name, model: p.model, usedToday: u.requests, dailyLimit: DAILY_LIMIT };
+  },
+  /** Chat: responde con los datos reales del usuario (resumen calculado), su memoria y las últimas 6 intervenciones. */
+  async chat({ user, db, body }) {
+    const text = clean(body.message, 1200);
+    if (!text) throw new HttpError(400, 'Escribe una pregunta.', 'empty');
+    if (String(body.message).length > 1000) throw new HttpError(400, 'La pregunta es demasiado larga (máximo 1000 caracteres).', 'too_long');
+    const state = await loadState(db);
+    requireConsent(state);
+    await checkLimits(user.id);
+
+    // Conversación: debe ser del usuario (la lectura pasa por RLS) o se crea una nueva
+    let convId: string | null = body.conversationId ? String(body.conversationId) : null;
+    let history: { role: 'user' | 'model'; text: string }[] = [];
+    if (convId) {
+      const { data: conv } = await db.from('coach_conversations').select('id').eq('id', convId).maybeSingle();
+      if (!conv) throw new HttpError(404, 'No se encontró la conversación.', 'conv');
+      const { data: msgs } = await db.from('coach_messages').select('role, content').eq('conversation_id', convId).order('id', { ascending: false }).limit(6);
+      history = (msgs ?? []).reverse().map(m => ({ role: m.role, text: m.content.slice(0, 1500) }));
+    }
+    const { data: mem } = await db.from('coach_memory').select('fact').order('created_at', { ascending: true });
+    const facts = (mem ?? []).map(m => m.fact);
+
+    const { ctx, recs } = withCustom(state, () => {
+      const a = Analysis.analyze(state);
+      return { ctx: Analysis.coachContext(state, a), recs: Analysis.recommendations(state, a).map((r: { title: string; typeLabel: string; priority: string }) => r.typeLabel + ' (' + r.priority + '): ' + r.title) };
+    });
+    const health = HEALTH_RE.test(text);
+    const prompt = 'DATOS DEL USUARIO (calculados por la app):\n' + JSON.stringify(ctx) +
+      '\n\nRECOMENDACIONES QUE LA APP YA HA DETECTADO:\n' + (recs.length ? recs.join('\n') : 'ninguna') +
+      '\n\nLO QUE RECUERDAS DE CONVERSACIONES ANTERIORES:\n' + (facts.length ? facts.map(f => '- ' + f).join('\n') : 'nada') +
+      '\n\nPREGUNTA DEL USUARIO:\n' + text;
+    const r = await getProvider().generate({ system: SYSTEM_CHAT + (health ? HEALTH_RULE : ''), messages: [...history, { role: 'user', text: prompt }], json: true, maxOutputTokens: 900, temperature: 0.4 });
+    await recordUsage(user.id, r.tokensIn, r.tokensOut);
+
+    let answer = r.text, remember: string[] = [];
+    try {
+      const j = parseJson(r.text);
+      if (typeof j.respuesta === 'string' && j.respuesta.trim()) answer = j.respuesta.trim();
+      if (Array.isArray(j.recordar)) remember = j.recordar.map((f: unknown) => clean(f, 160)).filter((f: string) => f.length >= 8 && !HEALTH_RE.test(f)).slice(0, 2);
+    } catch { /* respuesta no JSON: se usa el texto tal cual */ }
+    answer = answer.slice(0, 6000);
+    if (health && !/profesional/i.test(answer)) answer = 'Si notas dolor o síntomas, para y consulta a un profesional sanitario. ' + answer;
+
+    // Guardado: solo el servidor escribe mensajes y memoria
+    if (!convId) {
+      const { data: conv, error } = await admin.from('coach_conversations').insert({ user_id: user.id, title: clean(text, 70) }).select('id').single();
+      if (error) throw new HttpError(500, 'No se pudo guardar la conversación.', 'db');
+      convId = conv.id;
+    }
+    await admin.from('coach_messages').insert([
+      { conversation_id: convId, user_id: user.id, role: 'user', content: text },
+      { conversation_id: convId, user_id: user.id, role: 'model', content: answer, meta: { safety: health, model: r.model } },
+    ]);
+    await admin.from('coach_conversations').update({ updated_at: new Date().toISOString() }).eq('id', convId).eq('user_id', user.id);
+    const newFacts = remember.filter(f => !facts.some(x => x.toLowerCase() === f.toLowerCase()));
+    if (newFacts.length) {
+      await admin.from('coach_memory').insert(newFacts.map(fact => ({ user_id: user.id, fact })));
+      const { data: all } = await admin.from('coach_memory').select('id').eq('user_id', user.id).order('created_at', { ascending: false });
+      const extra = (all ?? []).slice(MAX_MEMORY).map(m => m.id);
+      if (extra.length) await admin.from('coach_memory').delete().in('id', extra).eq('user_id', user.id);
+    }
+    const u = await usageToday(user.id);
+    return { conversationId: convId, answer, safety: health, remembered: newFacts, usedToday: u.requests, dailyLimit: DAILY_LIMIT };
+  },
+  /**
+   * Recomendaciones: las detectan reglas deterministas (con su evidencia y acción). Si hay consentimiento y clave,
+   * la IA solo reescribe título y explicación; se descarta cualquier texto con cifras que no estén en la evidencia.
+   * El resultado se guarda por huella de datos: si no hay entrenamientos nuevos, no se vuelve a llamar a la IA.
+   */
+  async recommendations({ user, db, body }) {
+    const state = await loadState(db);
+    const fp = Analysis.fingerprint(state);
+    const { base, quality } = withCustom(state, () => {
+      const a = Analysis.analyze(state);
+      return { base: Analysis.recommendations(state, a), quality: a.quality, ctx: Analysis.coachContext(state, a) };
+    });
+    const out = { list: base, fingerprint: fp, source: 'reglas', quality, cached: false, notice: null as string | null };
+    if (!base.length) return out;
+    const { data: cached } = await db.from('ai_cache').select('value, created_at').eq('kind', 'recommendations').eq('fingerprint', fp).maybeSingle();
+    if (cached && !body.refresh) return { ...out, list: cached.value, source: 'ia', cached: true };
+    const provider = getProvider();
+    if (!state.profile?.aiConsentAt || !provider.configured) return out;
+    try {
+      await checkLimits(user.id);
+      const input = base.map((r: { key: string; type: string; title: string; explanation: string; evidence: { label: string; value: string }[]; action: { label: string } }) =>
+        ({ key: r.key, tipo: r.type, titulo: r.title, explicacion: r.explanation, evidencia: r.evidence, accion: r.action.label }));
+      const r = await provider.generate({ system: SYSTEM_RECS, messages: [{ role: 'user', text: JSON.stringify({ objetivo: state.profile?.goal, recomendaciones: input }) }], json: true, maxOutputTokens: 1200, temperature: 0.3 });
+      await recordUsage(user.id, r.tokensIn, r.tokensOut);
+      const ai = parseJson(r.text);
+      const byKey = new Map((Array.isArray(ai) ? ai : []).map((x: { key: string }) => [x.key, x]));
+      // deno-lint-ignore no-explicit-any
+      const list = base.map((b: any) => {
+        // deno-lint-ignore no-explicit-any
+        const x: any = byKey.get(b.key);
+        if (!x) return b;
+        const title = clean(x.titulo, 70), expl = clean(x.explicacion, 600);
+        const source = b.title + ' ' + b.explanation + ' ' + b.action.label + ' ' + b.evidence.map((e: { label: string; value: string }) => e.label + ' ' + e.value).join(' ');
+        if (title.length < 5 || expl.length < 20 || !numbersOk(title + ' ' + expl, source)) return b;
+        return { ...b, title, explanation: expl, source: 'ia' };
+      });
+      await admin.from('ai_cache').upsert({ user_id: user.id, kind: 'recommendations', fingerprint: fp, value: list, created_at: new Date().toISOString() });
+      return { ...out, list, source: 'ia' };
+    } catch (e) {
+      if (e instanceof HttpError || e instanceof AIError) return { ...out, notice: e.message + ' Te mostramos las recomendaciones calculadas por la app.' };
+      throw e;
+    }
   },
   /** Estadísticas calculadas en el servidor con los datos guardados (no llama a la IA). */
   async analysis({ db }) {
