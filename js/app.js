@@ -73,7 +73,7 @@
 
   // ---------- Cuenta y sincronización (opcional) ----------
   const Cloud = window.Cloud;
-  let syncTimer = null;
+  let syncTimer = null, restSaveTimer = null;
   const canSync = () => Cloud && Cloud.signedIn && Cloud.user && !S.demo && S.onboarded;
   function scheduleSync() {
     if (!canSync()) return;
@@ -1279,7 +1279,17 @@
       if (edDirty() && !(await confirmDialog('¿Descartar los cambios?', 'Lo que has modificado en este entrenamiento no se guardará.', 'Descartar', true))) return;
       ui.ed = null; back();
     },
-    edStep: el => { const i = +el.dataset.i; ui.ed.draft.exercises[i] = C.stepExercise(ui.ed.draft.exercises[i], el.dataset.k, +el.dataset.d); render(); },
+    // Actualiza solo los números de la tarjeta: los botones no se sustituyen, así los toques rápidos seguidos responden al instante.
+    edStep: el => {
+      const i = +el.dataset.i, e = ui.ed.draft.exercises[i] = C.stepExercise(ui.ed.draft.exercises[i], el.dataset.k, +el.dataset.d);
+      const card = document.querySelectorAll('.rt-card')[i];
+      if (!card) return render();
+      const val = k => card.querySelector('[data-a="edStep"][data-k="' + k + '"]').parentNode.querySelector('.v');
+      val('rest').textContent = mmss(e.rest); val('repsMin').textContent = e.repsMin; val('repsMax').textContent = e.repsMax;
+      const fresh = document.createElement('div'); fresh.innerHTML = edCard(e, i);
+      card.querySelector('.rt-sets').replaceWith(fresh.querySelector('.rt-sets'));
+      card.querySelector('.add-set').disabled = e.sets >= 10;
+    },
     edMove: el => {
       const i = +el.dataset.i, j = i + +el.dataset.d, ex = ui.ed.draft.exercises;
       if (j < 0 || j >= ex.length) return;
@@ -1544,7 +1554,12 @@
       ex.sets.push({ kg: '', reps: '', done: false, phKg: last ? (last.done ? last.kg : last.phKg) : '', phReps: last ? (last.done ? last.reps : last.phReps) : ex.target.repsMin, prev: '' });
       save(); render();
     },
-    restAdj: el => { const r = S.active.rest; r.endsAt += +el.dataset.v * 1000; r.total = Math.max(r.total + +el.dataset.v, 1); save(); tickClocks(); },
+    restAdj: el => {
+      const r = S.active.rest; r.endsAt += +el.dataset.v * 1000; r.total = Math.max(r.total + +el.dataset.v, 1);
+      const pg = $('#rest-prog'); if (pg) pg.style.transition = 'none'; // la barra salta al nuevo valor sin animación lenta
+      tickClocks(); if (pg) requestAnimationFrame(() => { pg.style.transition = ''; });
+      clearTimeout(restSaveTimer); restSaveTimer = setTimeout(save, 400); // guardar una vez al terminar de pulsar
+    },
     restSkip: () => { S.active.rest = null; save(); render(); },
     exMenu: el => openSheet(() => exMenuSheet(+el.dataset.e)),
     exNote: el => { const ex = S.active.exercises[+el.dataset.e]; ex.showNote = !(ex.showNote || ex.note); if (!ex.showNote) ex.note = ''; save(); closeSheet(); render(); },

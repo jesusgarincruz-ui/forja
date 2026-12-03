@@ -426,3 +426,5 @@ button.link { background: none; border: 0; padding: 0; margin: 0; font: inherit;
 .pick-row[hidden], .ex-group[hidden], .pick-empty[hidden] { display: none; }
 .rt-opt > .row, .rt-opt > .mini-step { margin-left: auto; }
 @media (max-width: 359px) { .mini-step button { width: 32px; } .mini-step .v { min-width: 32px; } }
+/* Sin el gesto de doble toque para ampliar: los toques rápidos seguidos (+/−, +15 s) responden al momento en iPhone */
+button, a, input, select, textarea, label, [data-a] { touch-action: manipulation; }
