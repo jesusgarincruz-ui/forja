@@ -392,11 +392,32 @@
 
   const PAGES = {};
   function customList() {
-    if (!S.custom.length) return '<div class="card"><h3 style="font-size:18px">Crea tu propio entrenamiento</h3><p class="small muted" style="margin:4px 0 14px">Elige los ejercicios, las series, las repeticiones y los descansos. Podrás ajustarlo cuando quieras y registrar tus marcas igual que en el plan.</p><button class="btn primary block" data-a="edNew">Crear entrenamiento</button></div>';
+    if (!S.custom.length) return '<div class="card"><h3 style="font-size:18px">Crea tu propio entrenamiento</h3><p class="small muted" style="margin:4px 0 14px">Elige los ejercicios, las series, las repeticiones y los descansos. Podrás ajustarlo cuando quieras y registrar tus marcas igual que en el plan.</p><button class="btn primary block" data-a="edNew">Crear entrenamiento</button>' + aiCreateBtn() + '</div>';
     return '<div class="list">' + S.custom.map(w => {
       const last = C.sortSessions(S.sessions).filter(s => s.dayId === 'c:' + w.id).pop();
-      return '<button class="list-item" data-a="pushCustom" data-v="' + w.id + '"><span class="grow"><span class="title" style="display:block">' + esc(w.name) + '</span><span class="sub">' + w.exercises.length + (w.exercises.length === 1 ? ' ejercicio' : ' ejercicios') + ' · ' + (last ? 'última vez ' + fmtDateShort(last.date) : 'sin hacer todavía') + '</span></span><span class="chev">›</span></button>';
-    }).join('') + '</div>';
+      return '<div class="list-item cw-row"><button class="grow cw-main" data-a="pushCustom" data-v="' + w.id + '"><span class="title" style="display:block">' + esc(w.name) + '</span><span class="sub">' + w.exercises.length + (w.exercises.length === 1 ? ' ejercicio' : ' ejercicios') + ' · ' + (last ? 'última vez ' + fmtDateShort(last.date) : 'sin hacer todavía') + '</span></button>' +
+        '<button class="icon-btn" data-a="customMenu" data-v="' + w.id + '" aria-label="Opciones de ' + esc(w.name) + '">' + I.more + '</button></div>';
+    }).join('') + '</div>' + aiCreateBtn();
+  }
+  /** Acceso directo al chat del coach para que cree un entrenamiento a medida. */
+  const aiCreateBtn = () => '<button class="btn secondary block mt8" data-a="aiCreate">✨ Crear con el AI Coach</button>';
+  function customMenuSheet(id) {
+    const w = S.custom.find(x => x.id === id); if (!w) return '';
+    return '<div class="sheet-title" style="margin:6px 0 14px">' + esc(w.name) + '</div><div class="list">' +
+      '<button class="list-item" data-a="start" data-c="' + w.id + '"><span class="title">Empezar entrenamiento</span></button>' +
+      '<button class="list-item" data-a="customEdit" data-v="' + w.id + '"><span class="title">Editar</span></button>' +
+      '<button class="list-item" data-a="customDelete" data-v="' + w.id + '"><span class="title down">Eliminar entrenamiento</span></button></div>' +
+      '<button class="btn plain block mt16" data-a="closeSheet">Cancelar</button>';
+  }
+  /** Borra un entrenamiento propio (con confirmación). El historial de sesiones hechas con él se conserva. */
+  async function deleteCustom(id) {
+    const w = S.custom.find(x => x.id === id); if (!w) return false;
+    if (!(await confirmDialog('¿Eliminar «' + w.name + '»?', 'Se borra la rutina. Las sesiones que ya registraste con ella se mantienen en tu historial.', 'Eliminar', true))) return false;
+    S.custom = S.custom.filter(x => x.id !== id); save();
+    if (ui.ed && ui.ed.id === id) ui.ed = null;
+    ui.stack = ui.stack.filter(x => !(x.page === 'custom' && x.id === id) && !(x.page === 'edit' && !ui.ed));
+    render({ top: true }); toast('Entrenamiento eliminado');
+    return true;
   }
   /** Ejercicios de una rutina con sus objetivos y la carga sugerida. */
   function exerciseCards(list, opts) {
@@ -419,6 +440,7 @@
     h += S.active ? '<button class="btn plain block big mt16" data-a="openWorkout">Continuar entrenamiento en curso</button>' :
       '<button class="btn primary block big mt16" data-a="start" data-c="' + w.id + '">Empezar entrenamiento</button>';
     h += '<button class="btn plain block mt8" data-a="edCustom" data-v="' + w.id + '">Editar ejercicios, series y descansos</button>';
+    h += '<button class="btn danger block mt24" data-a="customDelete" data-v="' + w.id + '">Eliminar entrenamiento</button>';
     return h + '</div>';
   };
 
@@ -503,7 +525,7 @@
     const g = guide();
     return '<div class="navbar"><span style="min-width:72px"></span><div class="nav-title">Elegir entrenamiento</div><button class="nav-btn strong" data-a="closeSheet">Cerrar</button></div>' +
       '<button class="btn primary block big mt8" data-a="startEmpty">+ Empezar entrenamiento vacío</button>' +
-      '<button class="btn secondary block mt8" data-a="edNew">Crear entrenamiento nuevo</button>' +
+      '<button class="btn secondary block mt8" data-a="edNew">Crear entrenamiento nuevo</button>' + aiCreateBtn() +
       '<div class="group-label">Tu plan</div><div class="list">' + g.days.map(d => '<button class="list-item" data-a="start" data-v="' + d.id + '"><span class="grow"><span class="title" style="display:block">' + esc(d.name) + '</span><span class="sub">' + esc(d.focus || '') + '</span></span>' + (d.done ? '<span class="badge good">✓ Hecha</span>' : '') + '<span class="chev">›</span></button>').join('') + '</div>' +
       '<div class="group-label">Mis entrenamientos</div>' + (S.custom.length ? '<div class="list">' + S.custom.map(w => '<button class="list-item" data-a="start" data-c="' + w.id + '"><span class="grow"><span class="title" style="display:block">' + esc(w.name) + '</span><span class="sub">' + w.exercises.length + ' ejercicios</span></span><span class="chev">›</span></button>').join('') + '</div>' : '<p class="small muted" style="margin:0 16px">Aún no has creado ninguno.</p>');
   }
@@ -797,7 +819,7 @@
 
   // ---------- Pestaña: AI Coach ----------
   const AN = window.Analysis;
-  const COACH_QUESTIONS = ['¿Estoy progresando?', '¿Qué debería entrenar hoy?', '¿Cómo puedo mejorar mi press banca?', '¿Estoy haciendo suficiente volumen?', '¿Qué cambiarías de mi rutina?', '¿Qué grupos musculares trabajo menos?', '¿Cómo ha evolucionado mi entrenamiento este mes?'];
+  const COACH_QUESTIONS = ['Créame un entrenamiento para hoy', '¿Estoy progresando?', '¿Qué debería entrenar hoy?', '¿Cómo puedo mejorar mi press banca?', '¿Estoy haciendo suficiente volumen?', '¿Qué cambiarías de mi rutina?', '¿Qué grupos musculares trabajo menos?', '¿Cómo ha evolucionado mi entrenamiento este mes?'];
   const PRIO_LABEL = { alta: ['Prioridad alta', 'warn'], media: ['Prioridad media', 'accent'], baja: ['Prioridad baja', 'neutral'] };
   function coachState() { S.coach = S.coach || {}; S.coach.decisions = S.coach.decisions || {}; return S.coach; }
   const aiConsent = () => !!(S.profile && S.profile.aiConsentAt);
@@ -919,9 +941,10 @@
       h += '<div class="bubble model"><div class="md">Hola' + (S.profile.name ? ', ' + esc(S.profile.name) : '') + '. Soy tu entrenador. Conozco tu perfil y tus entrenamientos registrados, y te respondo con esos datos. ¿Qué quieres saber?</div></div>' +
         '<div class="chips mt12">' + COACH_QUESTIONS.map(q => '<button class="chip" data-a="chatAsk" data-v="' + esc(q) + '">' + esc(q) + '</button>').join('') + '</div>';
     }
-    ch.messages.forEach(m => {
+    ch.messages.forEach((m, mi) => {
       h += '<div class="bubble ' + m.role + (m.error ? ' error' : '') + '">' + (m.role === 'model' ? '<div class="md">' + md(m.content) + '</div>' : esc(m.content)) + '</div>';
       if (m.safety) h += '<div class="notice warn"><span class="ic">!</span><span>El AI Coach no diagnostica. Ante dolor o síntomas, deja el ejercicio que te molesta y consulta a un profesional sanitario.</span></div>';
+      if (m.workout) h += aiWorkoutCard(m, mi);
       if (m.remembered && m.remembered.length) h += '<div class="xs muted" style="text-align:center">Recordaré: ' + esc(m.remembered.join(' · ')) + '</div>';
     });
     if (ch.sending) h += '<div class="bubble model typing" aria-label="El coach está escribiendo"><span></span><span></span><span></span></div>';
@@ -930,6 +953,19 @@
     h += '<div class="composer"><textarea id="chat-input" class="field" rows="2" maxlength="1000" placeholder="Pregunta a tu entrenador…" data-bind="chat.draft"' + (ch.sending ? ' disabled' : '') + '>' + esc(ch.draft) + '</textarea><button class="btn primary" data-a="chatSend" aria-label="Enviar"' + (ch.sending ? ' disabled' : '') + '>Enviar</button></div>';
     h += '<p class="group-foot">' + (ch.usage ? ch.usage.used + ' de ' + ch.usage.limit + ' consultas hoy. ' : '') + 'Respuestas generadas con IA a partir de tus datos: revísalas con criterio. No sustituyen a un profesional sanitario. <button class="link" data-a="revokeConsent">Retirar consentimiento</button></p>';
     return h;
+  }
+  /** Tarjeta con el entrenamiento creado por el coach: se puede guardar tal cual o revisar antes en el editor. */
+  function aiWorkoutCard(m, i) {
+    const w = m.workout, sets = w.exercises.reduce((n, e) => n + e.sets, 0);
+    const mins = Math.round(w.exercises.reduce((t, e) => t + e.sets * (40 + e.rest), 0) / 60);
+    let h = '<div class="card ai-workout"><div class="xs muted">Entrenamiento creado por el coach</div><div class="rt-name" style="margin:2px 0 2px">' + esc(w.name) + '</div>' +
+      '<div class="xs muted">' + w.exercises.length + ' ejercicios · ' + sets + ' series · unos ' + mins + ' min</div><div class="aiw-list">';
+    h += w.exercises.map(e => '<div class="aiw-row">' + (C.EXERCISES[e.exId] ? demoBtn(e.exId) : '') + '<span class="grow"><span style="display:block;font-weight:600">' + esc(C.EXERCISES[e.exId] ? C.exName(e.exId) : e.exId) + '</span><span class="xs muted">' +
+      e.sets + ' × ' + e.repsMin + (e.repsMax !== e.repsMin ? '–' + e.repsMax : '') + (unitOf(e.exId) === 's' ? ' s' : ' reps') + ' · descanso ' + mmss(e.rest) + '</span></span></div>').join('');
+    h += '</div>';
+    if (m.savedId && S.custom.some(x => x.id === m.savedId)) h += '<div class="row" style="gap:8px"><span class="badge good">✓ Guardado</span><button class="btn plain sm grow" data-a="pushCustom" data-v="' + m.savedId + '">Abrir</button></div>';
+    else h += '<div class="row" style="gap:8px"><button class="btn primary sm grow" data-a="aiWorkoutSave" data-i="' + i + '">Guardar</button><button class="btn plain sm grow" data-a="aiWorkoutEdit" data-i="' + i + '">Revisar y editar</button></div>';
+    return h + '</div>';
   }
   function consentCard() {
     return '<div class="card mt16"><h3 style="margin:0 0 8px">Antes de empezar</h3>' +
@@ -968,7 +1004,7 @@
       if (canSync()) await Cloud.push(S).then(() => saveLocal()); // el servidor responde con los datos más recientes
       const r = await Cloud.coach('chat', { message: text, conversationId: ch.convId });
       ch.convId = r.conversationId;
-      ch.messages.push({ role: 'model', content: r.answer, safety: r.safety, remembered: r.remembered });
+      ch.messages.push({ role: 'model', content: r.answer, safety: r.safety, remembered: r.remembered, workout: r.workout || null });
       ch.usage = { used: r.usedToday, limit: r.dailyLimit };
     } catch (e) {
       ch.messages.pop(); ch.draft = text;
@@ -1369,11 +1405,28 @@
       if (kind === 'new') ui.stack.push({ page: 'custom', id });
       render({ top: true }); toast(msg, 'success');
     },
-    edDelete: async () => {
-      const w = S.custom.find(x => x.id === ui.ed.id);
-      if (!(await confirmDialog('¿Eliminar «' + w.name + '»?', 'Se borra la rutina. Las sesiones que ya registraste con ella se mantienen en tu historial.', 'Eliminar', true))) return;
-      S.custom = S.custom.filter(x => x.id !== w.id); save(); ui.ed = null;
-      ui.stack = ui.stack.filter(x => !(x.page === 'custom' && x.id === w.id) && x.page !== 'edit'); render({ top: true }); toast('Entrenamiento eliminado');
+    edDelete: () => deleteCustom(ui.ed.id),
+    customMenu: el => openSheet(() => customMenuSheet(el.dataset.v)),
+    customEdit: el => { closeSheet(); openEditor('custom', el.dataset.v); },
+    customDelete: async el => { const id = el.dataset.v; closeSheet(); await deleteCustom(id); },
+    aiCreate: () => {
+      closeSheet(); ui.tab = 'coach'; ui.coachSeg = 'chat'; ui.stack = [];
+      if (!ui.chat) ui.chat = { convId: null, messages: [], draft: '', sending: false, error: null };
+      if (!ui.chat.draft) ui.chat.draft = 'Créame un entrenamiento de ' + ((S.profile && S.profile.minutes) || 60) + ' minutos para ';
+      render({ top: true });
+      const c = document.getElementById('chat-input'); if (c) { c.focus(); c.setSelectionRange(c.value.length, c.value.length); }
+    },
+    aiWorkoutSave: el => {
+      const m = ui.chat && ui.chat.messages[+el.dataset.i]; if (!m || !m.workout) return;
+      const bad = m.workout.exercises.filter(e => !C.EXERCISES[e.exId]);
+      if (bad.length) return toast('Este entrenamiento usa ejercicios que ya no existen en tu app.', 'error');
+      const w = { id: 'w_' + C.uid(), createdAt: new Date().toISOString(), name: m.workout.name, exercises: clone(m.workout.exercises) };
+      S.custom.push(w); m.savedId = w.id; save(); render(); toast('Guardado en Mis entrenamientos', 'success');
+    },
+    aiWorkoutEdit: el => {
+      const m = ui.chat && ui.chat.messages[+el.dataset.i]; if (!m || !m.workout) return;
+      const draft = { name: m.workout.name, exercises: clone(m.workout.exercises.filter(e => C.EXERCISES[e.exId])) };
+      ui.ed = { kind: 'new', id: null, draft, orig: '' }; push('edit', {});
     },
     saveAsCustom: el => {
       const s = S.sessions.find(x => x.id === el.dataset.v), w = C.workoutFromSession(s);
@@ -1480,7 +1533,7 @@
     chatOpen: async el => {
       const id = el.dataset.v; closeSheet();
       ui.chat = { convId: id, messages: [], draft: '', sending: false, error: null, loading: true, usage: ui.chat && ui.chat.usage }; render({ top: true });
-      try { ui.chat.messages = (await Cloud.messages(id)).map(m => ({ role: m.role, content: m.content, safety: m.meta && m.meta.safety })); }
+      try { ui.chat.messages = (await Cloud.messages(id)).map(m => ({ role: m.role, content: m.content, safety: m.meta && m.meta.safety, workout: (m.meta && m.meta.workout) || null })); }
       catch (e) { ui.chat.error = e.message; }
       ui.chat.loading = false; render(); chatScroll();
     },

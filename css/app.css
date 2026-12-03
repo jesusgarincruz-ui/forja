@@ -447,3 +447,11 @@ button, a, input, select, textarea, label, [data-a] { touch-action: manipulation
 .demo-card .ex-anim.big { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
 .demo-body { padding: 14px 16px 18px; }
 .demo-title { font-size: 20px; font-weight: 700; line-height: 1.2; }
+
+/* Mis entrenamientos: fila con menú ⋯ */
+.cw-row { padding-right: 6px; }
+.cw-main { text-align: left; background: none; border: 0; padding: 0; color: inherit; font: inherit; min-width: 0; }
+/* Entrenamiento creado por el AI Coach */
+.ai-workout { margin: 8px 0 4px; border: 1px solid var(--accent-soft); }
+.aiw-list { margin: 10px 0 12px; display: flex; flex-direction: column; gap: 8px; }
+.aiw-row { display: flex; align-items: center; gap: 10px; }

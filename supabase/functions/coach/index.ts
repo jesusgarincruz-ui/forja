@@ -11,7 +11,7 @@ import 'https://cdn.jsdelivr.net/gh/jesusgarincruz-ui/forja@44ed4ad9335e678775c6
 import 'https://cdn.jsdelivr.net/gh/jesusgarincruz-ui/forja@44ed4ad9335e678775c6403e0d87e1e6f98c1246/js/analysis.js';
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { AIError, getProvider } from './ai.ts';
-import { HEALTH_RE, HEALTH_RULE, SYSTEM_CHAT, SYSTEM_RECS, numbersOk, parseJson } from './prompts.ts';
+import { HEALTH_RE, HEALTH_RULE, SYSTEM_CHAT, SYSTEM_RECS, WORKOUT_RE, numbersOk, parseJson } from './prompts.ts';
 
 // deno-lint-ignore no-explicit-any
 const G = globalThis as any;
@@ -96,6 +96,39 @@ function requireConsent(state: { profile: { aiConsentAt?: string } | null }) {
 const MAX_MEMORY = 12;
 const clean = (t: unknown, max: number) => String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
+// ---------- Entrenamientos creados por la IA ----------
+/** Ejercicios que el usuario puede hacer (su material y sus limitaciones), en formato compacto para el modelo. */
+// deno-lint-ignore no-explicit-any
+function workoutCatalog(state: any) {
+  const ids = Object.keys(Core.EXERCISES).filter((id: string) => Core.available(id, state.profile));
+  const lines = ids.map((id: string) => {
+    const m = Analysis.musclesOf(id), ex = Core.EXERCISES[id];
+    const prim = Object.keys(m).filter(k => m[k] >= 1).map(k => Analysis.MUSCLES[k]).join('/');
+    return id + ': ' + Core.exName(id) + (prim ? ' · ' + prim : '') + (ex.unit === 's' ? ' · unidad s' : '') + (ex.main ? ' · multiarticular' : '');
+  });
+  return { ids: new Set<string>(ids), text: lines.join('\n') };
+}
+const clamp = (v: unknown, lo: number, hi: number, def: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def; };
+/**
+ * Valida el entrenamiento que propone el modelo: solo ejercicios del catálogo permitido, sin repetir,
+ * y series, repeticiones y descansos dentro de rangos prudentes. Si no queda nada válido, no hay entrenamiento.
+ */
+// deno-lint-ignore no-explicit-any
+function sanitizeWorkout(raw: any, allowed: Set<string>, goalKey: string) {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.ejercicios)) return null;
+  const g = Core.GOALS[goalKey] || Core.GOALS.hipertrofia;
+  const seen = new Set<string>();
+  // deno-lint-ignore no-explicit-any
+  const exercises = raw.ejercicios.filter((e: any) => e && allowed.has(String(e.id)) && !seen.has(String(e.id)) && seen.add(String(e.id))).slice(0, 10).map((e: any) => {
+    const secs = Core.EXERCISES[e.id].unit === 's';
+    let lo = clamp(e.repsMin, 1, secs ? 180 : 30, secs ? 30 : g.reps[0]), hi = clamp(e.repsMax, 1, secs ? 180 : 30, secs ? 45 : g.reps[1]);
+    if (lo > hi) [lo, hi] = [hi, lo];
+    return { exId: String(e.id), sets: clamp(e.series, 1, 6, g.sets), repsMin: lo, repsMax: hi, rir: g.rir, rest: Math.round(clamp(e.descansoSeg, 30, 300, g.restAcc) / 15) * 15, main: !!Core.EXERCISES[e.id].main };
+  });
+  if (!exercises.length) return null;
+  return { name: clean(raw.nombre, 40) || 'Entrenamiento del coach', exercises };
+}
+
 // ---------- Acciones ----------
 // deno-lint-ignore no-explicit-any
 type Ctx = { user: { id: string; email?: string }; db: SupabaseClient; body: any };
@@ -127,22 +160,30 @@ const ACTIONS: Record<string, (c: Ctx) => Promise<unknown>> = {
     const { data: mem } = await db.from('coach_memory').select('fact').order('created_at', { ascending: true });
     const facts = (mem ?? []).map(m => m.fact);
 
-    const { ctx, recs } = withCustom(state, () => {
+    const wantsWorkout = WORKOUT_RE.test(text);
+    const { ctx, recs, catalog } = withCustom(state, () => {
       const a = Analysis.analyze(state);
-      return { ctx: Analysis.coachContext(state, a), recs: Analysis.recommendations(state, a).map((r: { title: string; typeLabel: string; priority: string }) => r.typeLabel + ' (' + r.priority + '): ' + r.title) };
+      return { catalog: wantsWorkout ? workoutCatalog(state) : null, ctx: Analysis.coachContext(state, a), recs: Analysis.recommendations(state, a).map((r: { title: string; typeLabel: string; priority: string }) => r.typeLabel + ' (' + r.priority + '): ' + r.title) };
     });
     const health = HEALTH_RE.test(text);
-    const prompt = 'DATOS DEL USUARIO (calculados por la app):\n' + JSON.stringify(ctx) +
+    // Fecha de hoy y días de entreno, para que hable de «hoy» o «esta semana» con coherencia
+    const now = new Date(), wd = (now.getUTCDay() + 6) % 7; // 0 = lunes, igual que en la app
+    const hoy = { fecha: now.toISOString().slice(0, 10), dia: Core.WEEKDAY_NAMES[wd], diasDeEntreno: (state.profile?.days ?? []).map((d: number) => Core.WEEKDAY_NAMES[d]) };
+    const prompt = 'HOY: ' + JSON.stringify(hoy) + '\n\nDATOS DEL USUARIO (calculados por la app):\n' + JSON.stringify(ctx) +
       '\n\nRECOMENDACIONES QUE LA APP YA HA DETECTADO:\n' + (recs.length ? recs.join('\n') : 'ninguna') +
       '\n\nLO QUE RECUERDAS DE CONVERSACIONES ANTERIORES:\n' + (facts.length ? facts.map(f => '- ' + f).join('\n') : 'nada') +
+      (catalog ? '\n\nCATALOGO (id: nombre · músculos principales). Usa solo estos ids:\n' + catalog.text : '') +
       '\n\nPREGUNTA DEL USUARIO:\n' + text;
-    const r = await getProvider().generate({ system: SYSTEM_CHAT + (health ? HEALTH_RULE : ''), messages: [...history, { role: 'user', text: prompt }], json: true, maxOutputTokens: 900, temperature: 0.4 });
+    const r = await getProvider().generate({ system: SYSTEM_CHAT + (health ? HEALTH_RULE : ''), messages: [...history, { role: 'user', text: prompt }], json: true, maxOutputTokens: catalog ? 1500 : 900, temperature: 0.3 });
     await recordUsage(user.id, r.tokensIn, r.tokensOut);
 
     let answer = r.text, remember: string[] = [];
+    // deno-lint-ignore no-explicit-any
+    let workout: any = null;
     try {
       const j = parseJson(r.text);
       if (typeof j.respuesta === 'string' && j.respuesta.trim()) answer = j.respuesta.trim();
+      if (catalog && j.entrenamiento) workout = withCustom(state, () => sanitizeWorkout(j.entrenamiento, catalog.ids, state.profile?.goal));
       if (Array.isArray(j.recordar)) remember = j.recordar.map((f: unknown) => clean(f, 160)).filter((f: string) => f.length >= 8 && !HEALTH_RE.test(f)).slice(0, 2);
     } catch { /* respuesta no JSON: se usa el texto tal cual */ }
     answer = answer.slice(0, 6000);
@@ -156,7 +197,7 @@ const ACTIONS: Record<string, (c: Ctx) => Promise<unknown>> = {
     }
     await admin.from('coach_messages').insert([
       { conversation_id: convId, user_id: user.id, role: 'user', content: text },
-      { conversation_id: convId, user_id: user.id, role: 'model', content: answer, meta: { safety: health, model: r.model } },
+      { conversation_id: convId, user_id: user.id, role: 'model', content: answer, meta: { safety: health, model: r.model, ...(workout ? { workout } : {}) } },
     ]);
     await admin.from('coach_conversations').update({ updated_at: new Date().toISOString() }).eq('id', convId).eq('user_id', user.id);
     const newFacts = remember.filter(f => !facts.some(x => x.toLowerCase() === f.toLowerCase()));
@@ -167,7 +208,7 @@ const ACTIONS: Record<string, (c: Ctx) => Promise<unknown>> = {
       if (extra.length) await admin.from('coach_memory').delete().in('id', extra).eq('user_id', user.id);
     }
     const u = await usageToday(user.id);
-    return { conversationId: convId, answer, safety: health, remembered: newFacts, usedToday: u.requests, dailyLimit: DAILY_LIMIT };
+    return { conversationId: convId, answer, safety: health, remembered: newFacts, workout, usedToday: u.requests, dailyLimit: DAILY_LIMIT };
   },
   /**
    * Recomendaciones: las detectan reglas deterministas (con su evidencia y acción). Si hay consentimiento y clave,

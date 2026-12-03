@@ -1,6 +1,6 @@
 /* Forja — caché para funcionar sin conexión */
 importScripts('js/core.js'); // solo para conocer la lista de ejercicios con fotos
-const CACHE = 'forja-v9';
+const CACHE = 'forja-v10';
 // Las fotos de los ejercicios van en una caché aparte que se conserva entre versiones de la app
 const MEDIA = 'forja-media-v1';
 const FILES = ['./', 'index.html', 'css/app.css', 'js/core.js', 'js/analysis.js', 'js/service.js', 'js/cloud.js', 'js/app.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-512.png'];
