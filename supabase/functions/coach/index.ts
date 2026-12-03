@@ -7,8 +7,8 @@
 // - Los registros de errores solo contienen la acción y un código, nunca datos del usuario.
 // Mismo código de estadísticas que la app, fijado a una versión concreta (commit) del repositorio.
 // Al cambiar core.js o analysis.js: publicar la app, actualizar el commit aquí y volver a desplegar.
-import 'https://cdn.jsdelivr.net/gh/jesusgarincruz-ui/forja@ccf629a93f84f8623ca5fe1a111cb875abbbcc6b/js/core.js';
-import 'https://cdn.jsdelivr.net/gh/jesusgarincruz-ui/forja@ccf629a93f84f8623ca5fe1a111cb875abbbcc6b/js/analysis.js';
+import 'https://cdn.jsdelivr.net/gh/jesusgarincruz-ui/forja@44ed4ad9335e678775c6403e0d87e1e6f98c1246/js/core.js';
+import 'https://cdn.jsdelivr.net/gh/jesusgarincruz-ui/forja@44ed4ad9335e678775c6403e0d87e1e6f98c1246/js/analysis.js';
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { AIError, getProvider } from './ai.ts';
 import { HEALTH_RE, HEALTH_RULE, SYSTEM_CHAT, SYSTEM_RECS, numbersOk, parseJson } from './prompts.ts';
