@@ -154,7 +154,10 @@
     return out;
   }
 
-  function sortSessions(sessions) { return sessions.slice().sort((a, b) => new Date(a.date) - new Date(b.date)); }
+  /** Orden cronológico estable. Convierte cada fecha una sola vez (antes se creaban dos Date por comparación). */
+  function sortSessions(sessions) {
+    return sessions.map((s, i) => [new Date(s.date).getTime(), i, s]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+  }
 
   /** Récords personales actuales de un ejercicio. */
   function personalRecords(sessions, exId) {
@@ -191,7 +194,45 @@
   }
 
   /** Todos los récords de la historia en orden cronológico (para la línea de tiempo). */
+  /**
+   * Todos los récords de la historia en orden cronológico inverso (para la línea de tiempo).
+   * Una sola pasada con los récords acumulados por ejercicio (antes era cuadrático y ralentizaba la app
+   * con historiales largos). Mismo criterio que detectPRs: solo cuentan las sesiones de fecha anterior.
+   * El resultado se memoriza mientras no cambien las sesiones.
+   */
+  let prMemo = { key: null, value: null };
   function prTimeline(sessions) {
+    const key = sessions.length + '|' + sessions.map(s => s.id + ':' + s.date + ':' + s.exercises.reduce((t, e) => t + (e.sets || []).map(x => (x.done ? 1 : 0) + ',' + x.kg + ',' + x.reps).join(';'), '')).join('|');
+    if (prMemo.key === key) return prMemo.value.slice();
+    const sorted = sortSessions(sessions);
+    const rec = {}; // exId -> { maxKg, maxReps, e1rm }
+    let pending = [], pendingTime = null;
+    const commit = () => { pending.forEach(([id, sum]) => { const r = rec[id] || (rec[id] = { maxKg: 0, maxReps: 0, e1rm: 0 }); r.maxKg = Math.max(r.maxKg, sum.maxKg); r.maxReps = Math.max(r.maxReps, sum.maxReps); r.e1rm = Math.max(r.e1rm, sum.e1rm); }); pending = []; };
+    const out = [];
+    sorted.forEach(s => {
+      const t = new Date(s.date).getTime();
+      if (t !== pendingTime) { commit(); pendingTime = t; }
+      s.exercises.forEach(ex => {
+        const sum = exerciseSummary(ex);
+        if (!sum) return;
+        pending.push([ex.exId, sum]);
+        const prev = rec[ex.exId];
+        if (!prev) return;
+        const name = exName(ex.exId);
+        const def = EXERCISES[ex.exId];
+        const bw = def && def.bodyweight && !sum.maxKg;
+        const base = { date: s.date, sessionId: s.id, exId: ex.exId, name };
+        if (!bw && sum.maxKg > prev.maxKg) out.push(Object.assign({}, base, { type: 'maxKg', label: 'Peso máximo', value: sum.maxKg, prev: prev.maxKg, text: fmtKg(sum.maxKg) + ' kg' }));
+        if (sum.maxReps > prev.maxReps) out.push(Object.assign({}, base, { type: 'maxReps', label: 'Más repeticiones', value: sum.maxReps, prev: prev.maxReps, text: sum.maxReps + (def && def.unit === 's' ? ' s' : ' reps') }));
+        if (!bw && sum.e1rm > prev.e1rm + 0.05) out.push(Object.assign({}, base, { type: 'e1rm', label: '1RM estimado', value: sum.e1rm, prev: prev.e1rm, text: fmtKg(sum.e1rm) + ' kg' }));
+      });
+    });
+    out.reverse();
+    prMemo = { key, value: out };
+    return out.slice();
+  }
+  /** Versión directa (lenta) que se usa solo en las pruebas para comprobar que la rápida da lo mismo. */
+  function prTimelineSlow(sessions) {
     const sorted = sortSessions(sessions);
     const out = [];
     sorted.forEach((s, i) => {
@@ -601,7 +642,7 @@
   const api = {
     GOALS, LEVELS, EQUIPMENT, INJURIES, WEEKDAYS, WEEKDAY_NAMES, EXERCISES, PATTERN_LABEL, SPLITS, PHASES, DAY_TEMPLATES,
     uid, startOfDay, startOfWeek, weekdayIndex, sameDay, dayKey, fmtKg, hash, roundTo,
-    e1rm, exerciseSummary, exerciseHistory, personalRecords, detectPRs, prTimeline, sessionVolume, sessionSetCount, sortSessions, exName,
+    e1rm, exerciseSummary, exerciseHistory, personalRecords, detectPRs, prTimeline, prTimelineSlow, sessionVolume, sessionSetCount, sortSessions, exName,
     validateProfile, generatePlanLocal, validatePlan, alternatives, candidates, available,
     cycleWeek, recoveryScore, latestCheckin, loadSuggestion, isStalled, weeklyGuide,
     motivation, weekStreak, weeklyStats, buildPlanRequest,

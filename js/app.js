@@ -974,7 +974,7 @@
     h += '<div class="section-h"><h2>Tu semana</h2></div><div class="card">' + weekStrip(new Date()) + '<div class="legend"><span><i class="done"></i>Entrenado</span><span><i class="planned"></i>Previsto</span></div>' + weekdayDist() + '</div>';
 
     h += '<div class="section-h"><h2>Sesiones</h2></div>';
-    h += monthSessions.length ? '<div class="list">' + monthSessions.map(sessionRow).join('') + '</div>' : '<div class="card small muted">No hay sesiones en este mes.</div>';
+    h += monthSessions.length ? '<div class="list">' + monthSessions.map(sessionRow.bind(null, prCounts())).join('') + '</div>' : '<div class="card small muted">No hay sesiones en este mes.</div>';
     return h + '</div>';
   };
   function weekdayDist() {
@@ -987,8 +987,9 @@
       counts.map(c => '<div style="display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px"><span class="xs muted">' + (c || '') + '</span><div style="width:60%;height:' + Math.max(2, c / mx * 56) + 'px;border-radius:4px 4px 0 0;background:' + (c ? 'var(--accent)' : 'var(--fill-2)') + '"></div></div>').join('') + '</div>' +
       '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center" class="xs muted">' + C.WEEKDAYS.map(w => '<span>' + w + '</span>').join('') + '</div>';
   }
-  function sessionRow(s) {
-    const prs = C.detectPRs(S.sessions, s).length;
+  function prCounts() { const m = {}; C.prTimeline(S.sessions).forEach(p => { m[p.sessionId] = (m[p.sessionId] || 0) + 1; }); return m; }
+  function sessionRow(counts, s) {
+    const prs = counts[s.id] || 0;
     return '<button class="list-item" data-a="pushSession" data-v="' + s.id + '"><span class="grow"><span class="row" style="gap:8px"><span class="title ellipsis">' + esc(s.title) + '</span>' + (prs ? '<span class="badge accent">' + prs + (prs === 1 ? ' récord' : ' récords') + '</span>' : '') + '</span>' +
       '<span class="sub">' + fmtDateMed(s.date) + ' · ' + s.durationMin + ' min · ' + C.sessionSetCount(s) + ' series · ' + fmtInt(C.sessionVolume(s)) + ' kg</span></span><span class="chev">›</span></button>';
   }
