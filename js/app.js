@@ -26,6 +26,7 @@
     progress: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16"/><path d="M5 15l4.5-4.5 3.5 3L19 7"/><path d="M15 7h4v4"/></svg>',
     history: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>',
     profile: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c1.2-3.6 4-5.3 7.5-5.3s6.3 1.7 7.5 5.3"/></svg>',
+    coach: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12.5a7.5 7.5 0 0 1-11 6.6L4.5 20l1-4A7.5 7.5 0 1 1 20 12.5z"/><path d="M12.5 8.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></svg>',
     check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     trophy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0V4z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7M10 17h4"/></svg>',
     dumbbell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5v11M3.5 9v6M17.5 6.5v11M20.5 9v6M6.5 12h11"/></svg>',
@@ -171,7 +172,7 @@
   function back() { ui.stack.pop(); render({ top: true }); }
 
   function renderTabbar() {
-    const tabs = [['hoy', 'Hoy', I.today], ['plan', 'Plan', I.plan], ['progreso', 'Progreso', I.progress], ['historial', 'Historial', I.history], ['perfil', 'Perfil', I.profile]];
+    const tabs = [['hoy', 'Hoy', I.today], ['plan', 'Plan', I.plan], ['coach', 'Coach', I.coach], ['progreso', 'Progreso', I.progress], ['historial', 'Historial', I.history], ['perfil', 'Perfil', I.profile]];
     return '<nav class="tabbar" aria-label="Secciones"><div class="tabbar-inner">' + tabs.map(t =>
       '<button data-a="tab" data-v="' + t[0] + '"' + (ui.tab === t[0] ? ' aria-current="page"' : '') + '>' + t[2] + '<span>' + t[1] + '</span></button>').join('') + '</div></nav>';
   }
@@ -750,6 +751,206 @@
     return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true"><polyline points="' + pts + '"/></svg>';
   }
 
+  // ---------- Pestaña: AI Coach ----------
+  const AN = window.Analysis;
+  const COACH_QUESTIONS = ['¿Estoy progresando?', '¿Qué debería entrenar hoy?', '¿Cómo puedo mejorar mi press banca?', '¿Estoy haciendo suficiente volumen?', '¿Qué cambiarías de mi rutina?', '¿Qué grupos musculares trabajo menos?', '¿Cómo ha evolucionado mi entrenamiento este mes?'];
+  const PRIO_LABEL = { alta: ['Prioridad alta', 'warn'], media: ['Prioridad media', 'accent'], baja: ['Prioridad baja', 'neutral'] };
+  function coachState() { S.coach = S.coach || {}; S.coach.decisions = S.coach.decisions || {}; return S.coach; }
+  const aiConsent = () => !!(S.profile && S.profile.aiConsentAt);
+  const signedIn = () => !!(Cloud && Cloud.signedIn);
+
+  TABS.coach = function () {
+    const seg = ui.coachSeg || 'analisis';
+    let h = '<div class="screen"><h1 class="large-title" style="margin-top:12px">AI Coach</h1><div class="segmented mt12" role="group" aria-label="Sección del coach">' +
+      [['analisis', 'Análisis'], ['consejos', 'Consejos'], ['chat', 'Chat']].map(s => '<button data-a="coachSeg" data-v="' + s[0] + '" aria-pressed="' + (seg === s[0]) + '">' + s[1] + '</button>').join('') + '</div>';
+    if (seg === 'analisis') h += coachAnalysis();
+    else if (seg === 'consejos') h += coachAdvice();
+    else h += coachChat();
+    return h + '</div>';
+  };
+
+  // --- Análisis: todo se calcula en el dispositivo con analysis.js (no usa IA ni conexión)
+  function coachAnalysis() {
+    if (!S.sessions.length) return empty(I.progress, 'Aún no hay datos que analizar', 'Registra tus entrenamientos y aquí verás tu volumen por grupo muscular, tu regularidad y la evolución de tus cargas.', '<button class="btn primary" data-a="tab" data-v="hoy">Ir a Hoy</button>');
+    const a = AN.analyze(S);
+    let h = '';
+    if (a.quality.notes.length) h += '<div class="notice info mt16"><span class="ic">i</span><span>' + esc(a.quality.notes.join(' ')) + '</span></div>';
+    const f = a.frequency, c = a.consistency;
+    h += '<div class="stats mt16">' +
+      '<div class="stat"><div class="v">' + (f.avgPerWeekLast4 != null ? fmtKg(f.avgPerWeekLast4) : '—') + '</div><div class="l">Sesiones/semana' + (f.plannedPerWeek ? ' (plan: ' + f.plannedPerWeek + ')' : '') + '</div></div>' +
+      '<div class="stat"><div class="v">' + (c.adherencePct != null ? c.adherencePct + ' %' : '—') + '</div><div class="l">Sesiones cumplidas</div></div>' +
+      '<div class="stat"><div class="v">' + (f.daysSinceLast != null ? f.daysSinceLast : '—') + '</div><div class="l">Días desde el último</div></div></div>';
+
+    // Comparativas
+    const cmp = (title, x) => {
+      const d = x.delta, pct = d.volumePct;
+      return '<div class="card"><div class="small muted">' + title + '</div><div class="cmp-row">' +
+        cmpCell('Sesiones', x.last.sessions, d.sessions) + cmpCell('Series', x.last.sets, d.sets) +
+        '<div><div class="cmp-v">' + fmtKg(x.last.volumeKg / 1000) + ' t</div><div class="xs muted">Volumen</div>' + (pct != null ? '<div class="xs ' + (pct >= 0 ? 'up' : 'down') + '">' + (pct >= 0 ? '▲ ' : '▼ ') + Math.abs(Math.round(pct)) + ' %</div>' : '<div class="xs muted">sin referencia</div>') + '</div></div></div>';
+    };
+    h += '<div class="section-h"><h2>Comparativas</h2></div><div class="cmp-grid">' + cmp('Semana pasada vs. la anterior', a.comparisons.lastWeekVsPrevious) + cmp('Últimos 30 días vs. los 30 anteriores', a.comparisons.last30VsPrevious30) + '</div>';
+
+    // Volumen por grupo muscular
+    const g = a.muscles.guide, max = Math.max(g.max * 1.25, ...a.muscles.list.map(m => m.setsPerWeek));
+    const pctW = v => Math.max(0, Math.min(100, v / max * 100));
+    h += '<div class="section-h"><h2>Series por grupo muscular</h2></div><div class="card">' +
+      '<p class="xs muted" style="margin:0 0 10px">Series semanales (' + esc(a.muscles.basis) + '). La franja marca el rango orientativo para tu objetivo: ' + g.min + '–' + g.max + ' series. Los secundarios cuentan como media serie.</p>' +
+      a.muscles.list.map(m => '<div class="mus-row"><div class="mus-name">' + (m.priority ? '★ ' : '') + esc(m.name) + '</div><div class="mus-track" role="img" aria-label="' + esc(m.name) + ': ' + fmtKg(m.setsPerWeek) + ' series por semana, ' + m.status + '"><span class="mus-band" style="left:' + pctW(g.min) + '%;width:' + (pctW(g.max) - pctW(g.min)) + '%"></span><span class="mus-bar ' + (m.status === 'en rango' ? 'ok' : m.status) + '" style="width:' + pctW(m.setsPerWeek) + '%"></span></div><div class="mus-v">' + fmtKg(m.setsPerWeek) + '<span class="mus-s ' + (m.status === 'en rango' ? 'ok' : m.status) + '">' + m.status + '</span></div></div>').join('') +
+      (a.muscles.unclassifiedSets ? '<p class="xs muted" style="margin:10px 0 0">' + fmtKg(a.muscles.unclassifiedSets) + ' series/semana de ejercicios propios sin grupo muscular no se cuentan.</p>' : '') + '</div>';
+
+    // Evolución de cargas por ejercicio
+    const exs = a.exercises.filter(e => e.series.length >= 2).slice(0, 8);
+    if (exs.length) {
+      const sel = exs.find(e => e.exId === ui.anaEx) || exs[0];
+      const unit = sel.kind === 'carga' ? ' kg' : sel.kind === 'tiempo' ? ' s' : ' reps';
+      h += '<div class="section-h"><h2>Evolución de cargas</h2></div><div class="chips" style="margin-bottom:10px">' + exs.map(e => '<button class="chip" data-a="anaEx" data-v="' + esc(e.exId) + '" aria-pressed="' + (e === sel) + '">' + esc(e.name) + '</button>').join('') + '</div>' +
+        '<div class="card">' + lineChart('cex', sel.series.map(p => ({ date: p.date + 'T12:00:00', value: p.value, tip: fmtDateMed(p.date + 'T12:00:00') + ': <b>' + fmtKg(p.value) + unit + '</b>' + (sel.kind === 'carga' ? ' (1RM est.) · máx. ' + fmtKg(p.maxKg) + ' kg × ' + p.maxReps : '') })), v => fmtKg(v)) +
+        '<p class="xs muted" style="margin:8px 0 0">' + (sel.kind === 'carga' ? '1RM estimado por sesión.' : sel.kind === 'tiempo' ? 'Mejor tiempo por sesión.' : 'Máximo de repeticiones por sesión.') +
+        (sel.changePct != null ? ' Últimos 28 días frente a los 28 anteriores: <b class="' + (sel.changePct >= 0 ? 'up' : 'down') + '">' + (sel.changePct >= 0 ? '+' : '') + fmtKg(sel.changePct) + ' %</b>.' : '') + (sel.stalled ? ' <b>Sin mejora en las últimas 4 sesiones.</b>' : '') + '</p></div>';
+    }
+
+    // Evolución mensual
+    h += '<div class="section-h"><h2>Evolución mensual</h2></div><div class="card">' + barChart('cmon', a.monthly.map(m => ({ label: cap(new Date(m.month + '-15').toLocaleDateString('es-ES', { month: 'short' }).replace('.', '')), value: m.volumeKg, tip: cap(new Date(m.month + '-15').toLocaleDateString('es-ES', { month: 'long', year: 'numeric' })) + ': <b>' + fmtInt(m.volumeKg) + ' kg</b> · ' + m.sessions + ' sesiones · ' + m.sets + ' series' + (m.current ? ' (en curso)' : '') })), v => fmtKg(v / 1000) + ' t') + '</div>';
+    h += '<p class="group-foot">Cálculos hechos en tu dispositivo con tus registros. No usan IA.</p>';
+    return h;
+  }
+  function cmpCell(label, v, d) {
+    return '<div><div class="cmp-v">' + v + '</div><div class="xs muted">' + label + '</div><div class="xs ' + (d > 0 ? 'up' : d < 0 ? 'down' : 'muted') + '">' + (d > 0 ? '+' + d : d < 0 ? '−' + Math.abs(d) : '=') + '</div></div>';
+  }
+
+  // --- Consejos: reglas deterministas; si hay cuenta y consentimiento, redactadas por la IA
+  function currentRecs() {
+    const a = AN.analyze(S);
+    const local = AN.recommendations(S, a);
+    const ai = coachState().ai;
+    const fp = AN.fingerprint(S);
+    const list = ai && ai.fingerprint === fp && Array.isArray(ai.list) ? ai.list : local;
+    return { list, a, fromAI: list !== local && list.some(r => r.source === 'ia'), at: ai && ai.fingerprint === fp ? ai.at : null };
+  }
+  function coachAdvice() {
+    if (!S.sessions.length) return empty(I.spark, 'Sin consejos todavía', 'Cuando registres algunos entrenamientos, el coach analizará tu progreso y te propondrá mejoras concretas.');
+    const { list, a, fromAI, at } = currentRecs();
+    const dec = coachState().decisions;
+    const fresh = r => { const d = dec[r.key]; return !d || (Date.now() - new Date(d.at)) > 30 * 86400000; };
+    const visible = list.filter(fresh), hidden = list.filter(r => !fresh(r));
+    let h = '<p class="small muted" style="margin:14px 4px 0">Propuestas basadas en tus datos. <b>Nada cambia en tu plan sin tu confirmación.</b></p>';
+    if (ui.recNotice) h += '<div class="notice warn mt12"><span class="ic">!</span><span>' + esc(ui.recNotice) + '</span></div>';
+    if (!a.quality.enoughForMuscles) h += '<div class="notice info mt12"><span class="ic">i</span><span>Con pocas sesiones los consejos son limitados. ' + esc(a.quality.notes.join(' ')) + '</span></div>';
+    if (!visible.length) h += empty(I.check, 'Todo en orden', hidden.length ? 'No hay consejos nuevos. Puedes revisar los que ya aplicaste o descartaste.' : 'Con tus datos actuales no hay nada que cambiar. Sigue registrando tus sesiones.');
+    h += visible.map(recCard).join('');
+    if (hidden.length) h += '<button class="btn plain block mt12" data-a="toggleHiddenRecs">' + (ui.showHiddenRecs ? 'Ocultar' : 'Ver') + ' aplicados o descartados (' + hidden.length + ')</button>' + (ui.showHiddenRecs ? hidden.map(recCard).join('') : '');
+    // Redacción con IA
+    if (signedIn()) {
+      h += '<button class="btn secondary block mt16" data-a="recsAI"' + (ui.recBusy ? ' disabled' : '') + '>' + (ui.recBusy ? '<span class="spinner"></span> Analizando…' : fromAI ? 'Actualizar con el AI Coach' : 'Personalizar con el AI Coach') + '</button>';
+      h += '<p class="group-foot">' + (fromAI ? 'Redactado con IA el ' + fmtDateShort(at) + '. Los datos y las acciones los calcula la app; ' : 'Calculado por la app con reglas. ') + 'Si no hay entrenamientos nuevos, se reutiliza el resultado sin gastar consultas.</p>';
+    } else h += '<p class="group-foot">Calculado por la app con reglas, sin conexión. Con una cuenta, el AI Coach puede personalizar las explicaciones.</p>';
+    return h;
+  }
+  function recCard(r) {
+    const d = coachState().decisions[r.key];
+    const p = PRIO_LABEL[r.priority] || PRIO_LABEL.media;
+    const act = r.action || { kind: 'none' };
+    let btns = '';
+    if (!d) {
+      if (['sets', 'swap', 'move_first'].includes(act.kind)) btns += '<button class="btn primary sm" data-a="recApply" data-v="' + esc(r.key) + '">Aplicar cambio</button>';
+      else if (act.kind === 'adjust_plan') btns += '<button class="btn primary sm" data-a="openAdjust">' + esc(act.label) + '</button>';
+      btns += '<button class="btn plain sm" data-a="recDismiss" data-v="' + esc(r.key) + '">' + (act.kind === 'none' ? 'Entendido' : 'Descartar') + '</button>';
+    } else btns = '<span class="badge ' + (d.status === 'aplicada' ? 'good' : 'neutral') + '">' + (d.status === 'aplicada' ? 'Aplicada' : 'Descartada') + ' el ' + fmtDateShort(d.at) + '</span><button class="btn plain sm" data-a="recUndo" data-v="' + esc(r.key) + '">Volver a mostrar</button>';
+    return '<div class="card rec mt12"><div class="row" style="gap:6px;flex-wrap:wrap"><span class="badge ' + p[1] + '">' + p[0] + '</span><span class="badge neutral">' + esc(r.typeLabel) + '</span>' + (r.source === 'ia' ? '<span class="badge accent">Redactado con IA</span>' : '') + '</div>' +
+      '<h3 class="rec-t">' + esc(r.title) + '</h3><p class="small" style="margin:0">' + esc(r.explanation) + '</p>' +
+      '<details class="rec-data"><summary>Datos que lo justifican</summary><ul>' + r.evidence.map(e => '<li><span>' + esc(e.label) + '</span><b>' + esc(e.value) + '</b></li>').join('') + '</ul></details>' +
+      (act.kind !== 'none' ? '<p class="small" style="margin:10px 0 0"><b>Acción sugerida:</b> ' + esc(act.label) + '</p>' : '') +
+      '<div class="row mt12" style="gap:8px;flex-wrap:wrap">' + btns + '</div><div class="xs muted mt8">Generada el ' + fmtDateShort(r.generatedAt) + '</div></div>';
+  }
+
+  // --- Chat
+  function coachChat() {
+    if (!signedIn()) return empty(I.spark, 'Habla con tu entrenador', 'El chat usa IA desde un servidor seguro, así que necesitas una cuenta. El análisis y los consejos funcionan sin ella.', '<button class="btn primary" data-a="openAuth" data-v="signup">Crear cuenta</button> <button class="btn plain mt8" data-a="openAuth" data-v="signin">Ya tengo cuenta</button>');
+    if (!aiConsent()) return consentCard();
+    const ch = ui.chat || (ui.chat = { convId: null, messages: [], draft: '', sending: false, error: null });
+    let h = '<div class="row mt12" style="gap:8px"><button class="btn plain sm grow" data-a="chatHistory">Conversaciones</button><button class="btn plain sm grow" data-a="chatNew"' + (!ch.messages.length ? ' disabled' : '') + '>Nueva</button><button class="btn plain sm grow" data-a="chatMemory">Memoria</button></div>';
+    h += '<div class="chat" id="chat-log" aria-live="polite">';
+    if (ch.loading) h += '<div class="small muted mt16" style="text-align:center"><span class="spinner"></span> Cargando conversación…</div>';
+    else if (!ch.messages.length) {
+      h += '<div class="bubble model"><div class="md">Hola' + (S.profile.name ? ', ' + esc(S.profile.name) : '') + '. Soy tu entrenador. Conozco tu perfil y tus entrenamientos registrados, y te respondo con esos datos. ¿Qué quieres saber?</div></div>' +
+        '<div class="chips mt12">' + COACH_QUESTIONS.map(q => '<button class="chip" data-a="chatAsk" data-v="' + esc(q) + '">' + esc(q) + '</button>').join('') + '</div>';
+    }
+    ch.messages.forEach(m => {
+      h += '<div class="bubble ' + m.role + (m.error ? ' error' : '') + '">' + (m.role === 'model' ? '<div class="md">' + md(m.content) + '</div>' : esc(m.content)) + '</div>';
+      if (m.safety) h += '<div class="notice warn"><span class="ic">!</span><span>El AI Coach no diagnostica. Ante dolor o síntomas, deja el ejercicio que te molesta y consulta a un profesional sanitario.</span></div>';
+      if (m.remembered && m.remembered.length) h += '<div class="xs muted" style="text-align:center">Recordaré: ' + esc(m.remembered.join(' · ')) + '</div>';
+    });
+    if (ch.sending) h += '<div class="bubble model typing" aria-label="El coach está escribiendo"><span></span><span></span><span></span></div>';
+    if (ch.error) h += '<div class="notice error"><span class="ic">!</span><span>' + esc(ch.error) + '</span></div><button class="btn plain block mt8" data-a="chatRetry">Reintentar</button>';
+    h += '</div>';
+    h += '<div class="composer"><textarea id="chat-input" class="field" rows="2" maxlength="1000" placeholder="Pregunta a tu entrenador…" data-bind="chat.draft"' + (ch.sending ? ' disabled' : '') + '>' + esc(ch.draft) + '</textarea><button class="btn primary" data-a="chatSend" aria-label="Enviar"' + (ch.sending ? ' disabled' : '') + '>Enviar</button></div>';
+    h += '<p class="group-foot">' + (ch.usage ? ch.usage.used + ' de ' + ch.usage.limit + ' consultas hoy. ' : '') + 'Respuestas generadas con IA a partir de tus datos: revísalas con criterio. No sustituyen a un profesional sanitario. <button class="link" data-a="revokeConsent">Retirar consentimiento</button></p>';
+    return h;
+  }
+  function consentCard() {
+    return '<div class="card mt16"><h3 style="margin:0 0 8px">Antes de empezar</h3>' +
+      '<p class="small" style="margin:0 0 8px">Para responderte, el servidor calcula tus estadísticas y envía al modelo de IA (Google Gemini) un <b>resumen</b> de tu entrenamiento: objetivo, nivel, días, rutina, series, cargas y récords.</p>' +
+      '<ul class="small" style="margin:0 0 8px;padding-left:20px"><li>No se envían tu nombre, tu correo, tu peso ni tu altura. La edad, solo como franja.</li><li>Tus lesiones o limitaciones solo si lo activas en Perfil.</li><li>En la versión gratuita de Gemini, Google puede usar ese contenido para mejorar sus productos.</li><li>Tus conversaciones se guardan en tu cuenta y puedes borrarlas cuando quieras.</li></ul>' +
+      '<p class="xs muted" style="margin:0 0 12px">El AI Coach es un asistente de entrenamiento general, no un profesional sanitario.</p>' +
+      '<button class="btn primary block" data-a="giveConsent">Acepto y quiero usar el AI Coach</button><button class="btn plain block mt8" data-a="showPrivacy">Más información</button></div>';
+  }
+  /** Formato mínimo y seguro para las respuestas: escapa todo y solo interpreta negrita, listas y títulos. */
+  function md(text) {
+    const lines = esc(text).split(/\n/);
+    let h = '', list = null;
+    const inline = t => t.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    const close = () => { if (list) { h += '</' + list + '>'; list = null; } };
+    lines.forEach(l => {
+      const t = l.trim();
+      let m;
+      if (!t) { close(); return; }
+      if ((m = t.match(/^#{1,4}\s+(.*)/))) { close(); h += '<h4>' + inline(m[1]) + '</h4>'; }
+      else if ((m = t.match(/^[-*•]\s+(.*)/))) { if (list !== 'ul') { close(); h += '<ul>'; list = 'ul'; } h += '<li>' + inline(m[1]) + '</li>'; }
+      else if ((m = t.match(/^\d+[.)]\s+(.*)/))) { if (list !== 'ol') { close(); h += '<ol>'; list = 'ol'; } h += '<li>' + inline(m[1]) + '</li>'; }
+      else { close(); h += '<p>' + inline(t) + '</p>'; }
+    });
+    close();
+    return h;
+  }
+  function chatScroll() { const c = document.getElementById('chat-input'); if (c) c.scrollIntoView({ block: 'end' }); }
+  async function chatSend(text) {
+    const ch = ui.chat;
+    text = String(text || '').trim();
+    if (!text || ch.sending) return;
+    if (text.length > 1000) { ch.error = 'La pregunta es demasiado larga (máximo 1000 caracteres).'; render(); return; }
+    ch.error = null; ch.lastText = text; ch.draft = '';
+    ch.messages.push({ role: 'user', content: text }); ch.sending = true; render(); chatScroll();
+    try {
+      if (canSync()) await Cloud.push(S).then(() => saveLocal()); // el servidor responde con los datos más recientes
+      const r = await Cloud.coach('chat', { message: text, conversationId: ch.convId });
+      ch.convId = r.conversationId;
+      ch.messages.push({ role: 'model', content: r.answer, safety: r.safety, remembered: r.remembered });
+      ch.usage = { used: r.usedToday, limit: r.dailyLimit };
+    } catch (e) {
+      ch.messages.pop(); ch.draft = text;
+      ch.error = e.status === 403 ? 'Tienes que aceptar el tratamiento de datos para usar el chat.' : e.message;
+      if (e.status === 403) { S.profile.aiConsentAt = null; saveLocal(); }
+    }
+    ch.sending = false; render(); chatScroll();
+  }
+  function historySheet() {
+    const l = ui.chatList;
+    let h = '<div class="navbar"><span style="min-width:72px"></span><div class="nav-title">Conversaciones</div><button class="nav-btn strong" data-a="closeSheet">OK</button></div>';
+    if (!l) return h + '<p class="small muted mt16" style="text-align:center"><span class="spinner"></span> Cargando…</p>';
+    if (l.error) return h + '<div class="notice error mt16"><span class="ic">!</span><span>' + esc(l.error) + '</span></div>';
+    if (!l.items.length) return h + empty(I.spark, 'Sin conversaciones', 'Tus conversaciones con el coach aparecerán aquí.');
+    return h + '<div class="list mt12">' + l.items.map(c => '<div class="list-item"><button class="grow" style="text-align:left" data-a="chatOpen" data-v="' + esc(c.id) + '"><span class="title ellipsis" style="display:block">' + esc(c.title) + '</span><span class="sub">' + fmtDateMed(c.updated_at) + '</span></button><button class="icon-btn sm danger" data-a="chatDelete" data-v="' + esc(c.id) + '" aria-label="Borrar conversación">✕</button></div>').join('') + '</div>';
+  }
+  function memorySheet() {
+    const m = ui.memory;
+    let h = '<div class="navbar"><span style="min-width:72px"></span><div class="nav-title">Memoria del coach</div><button class="nav-btn strong" data-a="closeSheet">OK</button></div>' +
+      '<p class="small muted" style="margin:8px 4px 0">El coach recuerda como máximo 12 datos breves que le hayas contado (preferencias, horarios, objetivos). Nunca datos de salud. Puedes borrarlos cuando quieras.</p>';
+    if (!m) return h + '<p class="small muted mt16" style="text-align:center"><span class="spinner"></span> Cargando…</p>';
+    if (m.error) return h + '<div class="notice error mt16"><span class="ic">!</span><span>' + esc(m.error) + '</span></div>';
+    if (!m.items.length) return h + empty(I.spark, 'No recuerda nada todavía', 'Cuando le cuentes algo útil para tus entrenamientos, aparecerá aquí.');
+    return h + '<div class="list mt12">' + m.items.map(f => '<div class="list-item"><span class="grow small">' + esc(f.fact) + '</span><button class="icon-btn sm danger" data-a="memDelete" data-v="' + f.id + '" aria-label="Olvidar">✕</button></div>').join('') + '</div>';
+  }
+
   // ---------- Pestaña: Historial ----------
   TABS.historial = function () {
     let h = '<div class="screen"><h1 class="large-title" style="margin-top:12px">Historial</h1>';
@@ -1071,6 +1272,79 @@
       if (k === 'days') d[k].sort((a, b) => a - b);
       rerender();
     },
+    // AI Coach
+    coachSeg: el => { ui.coachSeg = el.dataset.v; ui.recNotice = null; render({ top: true }); },
+    anaEx: el => { ui.anaEx = el.dataset.v; render(); },
+    toggleHiddenRecs: () => { ui.showHiddenRecs = !ui.showHiddenRecs; render(); },
+    recApply: async el => {
+      const r = currentRecs().list.find(x => x.key === el.dataset.v); if (!r) return;
+      let res;
+      try { res = AN.applyRecommendation(S.plan, r.action); } catch (e) { return toast(e.message, 'error'); }
+      if (!(await confirmDialog('¿Aplicar este cambio al plan?', res.changes.join('\n') + '\nPuedes deshacerlo editando el día en la pestaña Plan.', 'Aplicar'))) return;
+      S.plan = res.plan; coachState().decisions[r.key] = { status: 'aplicada', at: new Date().toISOString() };
+      save(); render(); toast('Plan actualizado', 'success');
+    },
+    recDismiss: el => { coachState().decisions[el.dataset.v] = { status: 'descartada', at: new Date().toISOString() }; save(); render(); },
+    recUndo: el => { delete coachState().decisions[el.dataset.v]; save(); render(); },
+    recsAI: async () => {
+      if (!aiConsent()) { openSheet(() => '<div class="navbar"><button class="nav-btn" data-a="closeSheet">Cancelar</button><div class="nav-title">AI Coach</div><span style="min-width:72px"></span></div>' + consentCard(), { full: true }); return; }
+      ui.recBusy = true; ui.recNotice = null; render();
+      try {
+        if (canSync()) { await Cloud.push(S); saveLocal(); }
+        const fp = AN.fingerprint(S);
+        const r = await Cloud.coach('recommendations', { refresh: !!(coachState().ai && coachState().ai.fingerprint === fp) });
+        if (r.fingerprint !== fp) ui.recNotice = 'Tus datos aún no están sincronizados del todo. Inténtalo de nuevo en unos segundos.';
+        else { coachState().ai = { fingerprint: r.fingerprint, list: r.list, at: new Date().toISOString(), source: r.source }; saveLocal(); }
+        if (r.notice) ui.recNotice = r.notice;
+        else if (r.source !== 'ia' && !ui.recNotice) ui.recNotice = 'El servicio de IA no está disponible ahora mismo. Te mostramos los consejos calculados por la app.';
+      } catch (e) { ui.recNotice = e.message; }
+      ui.recBusy = false; render();
+    },
+    giveConsent: async () => {
+      S.profile.aiConsentAt = new Date().toISOString(); ui.profileDraft = null; saveLocal();
+      if (ui.sheet) closeSheet();
+      render();
+      try { if (canSync()) { await Cloud.push(S); saveLocal(); } } catch (e) { toast(e.message, 'error'); }
+    },
+    revokeConsent: async () => {
+      if (!(await confirmDialog('¿Retirar el consentimiento?', 'El AI Coach dejará de enviar tus datos al modelo de IA. Tus conversaciones guardadas se mantienen hasta que las borres. El análisis y los consejos seguirán funcionando en tu dispositivo.', 'Retirar'))) return;
+      S.profile.aiConsentAt = null; ui.profileDraft = null; save(); render(); toast('Consentimiento retirado');
+    },
+    chatAsk: el => chatSend(el.dataset.v),
+    chatSend: () => chatSend(ui.chat.draft),
+    chatRetry: () => chatSend(ui.chat.draft || ui.chat.lastText),
+    chatNew: () => { ui.chat = { convId: null, messages: [], draft: '', sending: false, error: null, usage: ui.chat && ui.chat.usage }; render({ top: true }); },
+    chatHistory: async () => {
+      ui.chatList = null; openSheet(historySheet, { full: true });
+      try { ui.chatList = { items: await Cloud.conversations() }; } catch (e) { ui.chatList = { error: e.message }; }
+      if (ui.sheet) renderSheet();
+    },
+    chatOpen: async el => {
+      const id = el.dataset.v; closeSheet();
+      ui.chat = { convId: id, messages: [], draft: '', sending: false, error: null, loading: true, usage: ui.chat && ui.chat.usage }; render({ top: true });
+      try { ui.chat.messages = (await Cloud.messages(id)).map(m => ({ role: m.role, content: m.content, safety: m.meta && m.meta.safety })); }
+      catch (e) { ui.chat.error = e.message; }
+      ui.chat.loading = false; render(); chatScroll();
+    },
+    chatDelete: async el => {
+      if (!(await confirmDialog('¿Borrar esta conversación?', 'Se eliminará de tu cuenta. No se puede deshacer.', 'Borrar', true))) return;
+      try {
+        await Cloud.deleteConversation(el.dataset.v);
+        ui.chatList.items = ui.chatList.items.filter(c => c.id !== el.dataset.v);
+        if (ui.chat && ui.chat.convId === el.dataset.v) A.chatNew();
+        renderSheet(); toast('Conversación borrada');
+      } catch (e) { toast(e.message, 'error'); }
+    },
+    chatMemory: async () => {
+      ui.memory = null; openSheet(memorySheet, { full: true });
+      try { ui.memory = { items: await Cloud.memory() }; } catch (e) { ui.memory = { error: e.message }; }
+      if (ui.sheet) renderSheet();
+    },
+    memDelete: async el => {
+      try { await Cloud.deleteMemory(el.dataset.v); ui.memory.items = ui.memory.items.filter(f => String(f.id) !== el.dataset.v); renderSheet(); }
+      catch (e) { toast(e.message, 'error'); }
+    },
+
     // Cuenta
     openAuth: el => { ui.auth = { mode: el.dataset.v, email: (ui.auth && ui.auth.email) || '', password: '', accept: false, busy: false, error: null, sent: false }; openSheet(authSheet, { full: true }); },
     authMode: el => { Object.assign(ui.auth, { mode: el.dataset.v, error: null, sent: false, password: '' }); renderSheet(); },
@@ -1267,6 +1541,7 @@
       if (d === 'settings') { S.settings[k] = el.value.trim(); ui.serviceTest = null; save(); return; }
       if (d === 'adj' && k === 'reason') { ui.adj.reason = el.value; return; }
       if (d === 'auth') { ui.auth[k] = el.value; return; }
+      if (d === 'chat') { ui.chat[k] = el.value; return; }
       draftOf(d)[k] = el.value;
       if (d === 'prof') { // actualizar el botón de guardar sin re-renderizar
         const b = document.querySelector('[data-a="saveProfile"]');

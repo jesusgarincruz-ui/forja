@@ -130,7 +130,7 @@
     });
   }
   const hashOf = x => { const s = JSON.stringify(x); let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
-  const stateOf = S => ({ plan: S.plan, custom: S.custom || [], custom_exercises: S.customExercises || {}, checkins: S.checkins || [] });
+  const stateOf = S => ({ plan: S.plan, custom: S.custom || [], custom_exercises: S.customExercises || {}, checkins: S.checkins || [], coach: S.coach || {} });
 
   // ---------- Sincronización ----------
   /**
@@ -152,7 +152,7 @@
       S.profile = rowToProfile(prof[0], S.profile); S.sync.profileHash = hashOf(S.profile);
     }
     if (st && st[0] && new Date(st[0].updated_at).getTime() > localStateAt && st[0].plan) {
-      S.plan = st[0].plan; S.custom = st[0].custom || []; S.customExercises = st[0].custom_exercises || {}; S.checkins = st[0].checkins || [];
+      S.plan = st[0].plan; S.custom = st[0].custom || []; S.customExercises = st[0].custom_exercises || {}; S.checkins = st[0].checkins || []; S.coach = st[0].coach || {};
       S.sync.stateHash = hashOf(stateOf(S));
     }
     if (S.profile && S.plan) S.onboarded = true;
@@ -187,6 +187,13 @@
     return { sessions: pending.length, deleted: del.length };
   }
 
+  // ---------- Datos del AI Coach (lectura y borrado directos; RLS) ----------
+  const conversations = () => call('/rest/v1/coach_conversations?select=id,title,updated_at&order=updated_at.desc&limit=50');
+  const messages = id => call('/rest/v1/coach_messages?select=id,role,content,meta,created_at&conversation_id=eq.' + encodeURIComponent(id) + '&order=id.asc&limit=200');
+  const deleteConversation = id => call('/rest/v1/coach_conversations?id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+  const memory = () => call('/rest/v1/coach_memory?select=id,fact,created_at&order=created_at.asc');
+  const deleteMemory = id => call('/rest/v1/coach_memory?id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+
   /** Llama a la función del servidor del AI Coach. */
   function coach(action, body) {
     return call('/functions/v1/coach', { method: 'POST', body: Object.assign({ action }, body || {}), timeout: 45000 });
@@ -195,7 +202,7 @@
   root.Cloud = {
     get user() { return auth && auth.user; }, get signedIn() { return !!auth; },
     onChange: fn => listeners.push(fn),
-    signUp, signIn, signOut, handleRedirect, loadUser, pullAndMerge, push, coach, profileToRow, rowToProfile, hashOf,
+    signUp, signIn, signOut, handleRedirect, loadUser, pullAndMerge, push, coach, conversations, messages, deleteConversation, memory, deleteMemory, profileToRow, rowToProfile, hashOf,
     region: 'UE (París)',
   };
 })(typeof window !== 'undefined' ? window : globalThis);

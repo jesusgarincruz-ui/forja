@@ -33,3 +33,9 @@
 
 ## Actualizar el motor en el servidor
 La función importa `core.js` y `analysis.js` desde el repositorio fijados a un commit. Tras cambiarlos: publicar la app, cambiar el commit en `index.ts` y volver a desplegar.
+
+## Fase 2: chat, análisis y consejos
+- **Pestaña Coach › Análisis**: se calcula en el dispositivo (sin IA ni conexión): comparativas, series por grupo muscular frente al rango orientativo, evolución de cargas y evolución mensual.
+- **Coach › Consejos**: reglas deterministas (`recommendations` en `analysis.js`) con título, explicación, datos que lo justifican, prioridad, acción y fecha. Tipos: progresión, volumen, equilibrio, frecuencia, organización, recuperación y constancia. Los cambios solo se aplican tras confirmar (`applyRecommendation` trabaja sobre una copia del plan). Con cuenta y consentimiento, la IA reescribe título y explicación; se descarta cualquier texto con cifras que no estén en la evidencia, y el resultado se guarda por huella de datos (sin entrenamientos nuevos no se vuelve a llamar a la IA).
+- **Coach › Chat**: pide consentimiento explícito antes del primer uso. Cada pregunta lleva el resumen calculado, la memoria y las 6 últimas intervenciones. Detección de síntomas en código que fuerza la recomendación de consultar a un profesional. Memoria controlada: máximo 12 datos breves, sin datos de salud, visibles y borrables por el usuario. Historial de conversaciones borrable.
+- Pruebas del servidor sin red: `node tests/servidor/probar.mjs` (Supabase en memoria con RLS simulado y Gemini falso).

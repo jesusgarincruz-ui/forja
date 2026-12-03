@@ -284,6 +284,207 @@
     };
   }
 
+  // ---------- Recomendaciones (reglas deterministas) ----------
+  // Cada recomendación sale de datos calculados y lleva su evidencia. Nunca se aplican solas:
+  // la app enseña el cambio y pide confirmación. Los aumentos son prudentes (+1 serie como máximo).
+  const REC_TYPES = {
+    progresion: 'Progresión de cargas', volumen: 'Ajuste de volumen', equilibrio: 'Equilibrio muscular',
+    frecuencia: 'Frecuencia', organizacion: 'Organización semanal', recuperacion: 'Recuperación', consistencia: 'Constancia',
+  };
+  const PRIO = { alta: 0, media: 1, baja: 2 };
+
+  function planExercises(plan) {
+    const out = [];
+    ((plan && plan.days) || []).forEach(d => d.exercises.forEach((e, i) => out.push({ day: d, ex: e, index: i })));
+    return out;
+  }
+  /** Ejercicio del plan donde añadir o quitar una serie para un grupo muscular (principal en ese músculo). */
+  function exerciseFor(plan, muscle, dir) {
+    const list = planExercises(plan).filter(x => (musclesOf(x.ex.exId)[muscle] || 0) >= 1 && (dir > 0 ? x.ex.sets < 5 : x.ex.sets > 2));
+    list.sort((a, b) => dir > 0 ? a.ex.sets - b.ex.sets : b.ex.sets - a.ex.sets);
+    return list[0] || null;
+  }
+  /** La semana fue de descarga planificada (su bajada de volumen es intencionada). */
+  function wasDeload(plan, weekStart) {
+    if (!plan || !weekStart) return false;
+    const ph = C.PHASES[C.cycleWeek(plan, new Date(weekStart + 'T12:00:00')).index];
+    return !!(ph && ph.loadFactor < 1);
+  }
+  const kgTxt = v => (v == null ? '—' : String(Math.round(v * 10) / 10).replace('.', ','));
+
+  function recommendations(state, a, opts) {
+    const now = (opts && opts.now) ? new Date(opts.now) : new Date();
+    const plan = state.plan, profile = state.profile || {};
+    const out = [];
+    const add = r => out.push(Object.assign({ generatedAt: now.toISOString(), source: 'reglas' }, r, { typeLabel: REC_TYPES[r.type] }));
+    if (!a.quality.sessions) return out;
+
+    // 1. Progresión de cargas: ejercicios estancados del plan
+    a.exercises.filter(e => e.stalled).forEach(e => {
+      const inPlan = planExercises(plan).find(x => x.ex.exId === e.exId);
+      if (!inPlan) return;
+      const used = new Set(planExercises(plan).map(x => x.ex.exId));
+      const alt = C.EXERCISES[e.exId] && !C.EXERCISES[e.exId].custom ? C.alternatives(e.exId, Object.assign({ equipment: Object.keys(C.EQUIPMENT), injuries: [] }, profile)).find(id => !used.has(id)) : null;
+      add({
+        key: 'progresion:' + e.exId, type: 'progresion', priority: inPlan.ex.main ? 'alta' : 'media',
+        title: 'Desbloquea ' + e.name.toLowerCase(),
+        explanation: 'Tu mejor marca en este ejercicio no mejora en las últimas 4 sesiones. Cambiar a una variante del mismo movimiento durante un bloque suele reactivar el progreso sin perder lo ganado.' + (alt ? '' : ' Otra opción es una semana más ligera (−10 %) y volver a subir poco a poco.'),
+        evidence: [
+          { label: 'Sesiones registradas', value: String(e.sessions) },
+          { label: e.kind === 'carga' ? '1RM estimado (últimos 28 días)' : 'Mejor marca (últimos 28 días)', value: kgTxt(e.bestLast28) + (e.kind === 'carga' ? ' kg' : '') },
+          { label: 'Mejor marca anterior', value: kgTxt(e.bestPrev28) + (e.kind === 'carga' ? ' kg' : '') },
+        ],
+        action: alt ? { kind: 'swap', dayId: inPlan.day.id, exId: e.exId, newExId: alt, label: 'Cambiar por ' + C.exName(alt).toLowerCase() } : { kind: 'none', label: 'Haz una semana de descarga' },
+      });
+    });
+
+    // 2. Volumen por grupo muscular (solo con datos suficientes)
+    if (a.quality.enoughForMuscles && plan) {
+      const g = a.muscles.guide;
+      const low = a.muscles.list.filter(m => m.status === 'bajo' && m.id !== 'core' && m.id !== 'gemelos')
+        .sort((x, y) => (y.priority - x.priority) || (x.setsPerWeek - y.setsPerWeek));
+      low.slice(0, 2).forEach(m => {
+        const target = exerciseFor(plan, m.id, +1);
+        if (!target) return;
+        add({
+          key: 'volumen:' + m.id, type: 'volumen', priority: m.priority ? 'alta' : 'media',
+          title: 'Más trabajo para ' + m.name.toLowerCase(),
+          explanation: 'Estás haciendo ' + kgTxt(m.setsPerWeek) + ' series semanales de ' + m.name.toLowerCase() + ', por debajo del rango orientativo para tu objetivo (' + g.min + '–' + g.max + '). Añadir una serie es un aumento prudente: valora cómo te sienta antes de sumar más.' + (m.priority ? ' Lo marcaste como grupo prioritario.' : ''),
+          evidence: [{ label: 'Series/semana de ' + m.name.toLowerCase(), value: kgTxt(m.setsPerWeek) }, { label: 'Rango orientativo', value: g.min + '–' + g.max }, { label: 'Base del cálculo', value: a.muscles.basis }],
+          action: { kind: 'sets', dayId: target.day.id, exId: target.ex.exId, delta: +1, label: '+1 serie de ' + C.exName(target.ex.exId).toLowerCase() + ' (' + target.day.name + ')' },
+        });
+      });
+      a.muscles.list.filter(m => m.status === 'alto').slice(0, 1).forEach(m => {
+        const target = exerciseFor(plan, m.id, -1);
+        if (!target) return;
+        add({
+          key: 'volumen-alto:' + m.id, type: 'volumen', priority: 'baja',
+          title: 'Quizá sobra volumen en ' + m.name.toLowerCase(),
+          explanation: 'Haces ' + kgTxt(m.setsPerWeek) + ' series semanales, por encima del rango orientativo (' + g.min + '–' + g.max + '). Más series no siempre dan más resultado y sí más fatiga.',
+          evidence: [{ label: 'Series/semana', value: kgTxt(m.setsPerWeek) }, { label: 'Rango orientativo', value: g.min + '–' + g.max }],
+          action: { kind: 'sets', dayId: target.day.id, exId: target.ex.exId, delta: -1, label: '−1 serie de ' + C.exName(target.ex.exId).toLowerCase() + ' (' + target.day.name + ')' },
+        });
+      });
+
+      // 3. Equilibrio entre empuje y tirón
+      const ms = id => (a.muscles.list.find(m => m.id === id) || {}).setsPerWeek || 0;
+      const push = ms('pecho') + ms('hombros'), pull = ms('espalda');
+      if (push + pull >= 6 && (push > pull * 1.6 || pull > push * 1.6)) {
+        const weak = push > pull ? 'espalda' : 'pecho';
+        const target = exerciseFor(plan, weak, +1);
+        if (target && !out.some(r => r.key === 'volumen:' + weak)) add({
+          key: 'equilibrio:empuje-tiron', type: 'equilibrio', priority: 'media',
+          title: push > pull ? 'Equilibra empuje y tirón' : 'Equilibra tirón y empuje',
+          explanation: 'Haces bastante más trabajo de ' + (push > pull ? 'empuje (pecho y hombros) que de tirón (espalda)' : 'tirón (espalda) que de empuje (pecho y hombros)') + '. Un reparto más parejo ayuda a la postura y a la salud del hombro.',
+          evidence: [{ label: 'Empuje (series/semana)', value: kgTxt(push) }, { label: 'Tirón (series/semana)', value: kgTxt(pull) }],
+          action: { kind: 'sets', dayId: target.day.id, exId: target.ex.exId, delta: +1, label: '+1 serie de ' + C.exName(target.ex.exId).toLowerCase() + ' (' + target.day.name + ')' },
+        });
+      }
+    }
+
+    // 4. Frecuencia frente a lo previsto
+    const f = a.frequency;
+    if (f.plannedPerWeek && f.avgPerWeekLast4 != null && f.avgPerWeekLast4 < f.plannedPerWeek - 0.75) {
+      add({
+        key: 'frecuencia:plan', type: 'frecuencia', priority: 'media',
+        title: 'Ajusta los días a tu semana real',
+        explanation: 'Tu plan prevé ' + f.plannedPerWeek + ' sesiones por semana y estás haciendo ' + kgTxt(f.avgPerWeekLast4) + ' de media. Un plan con menos días que sí puedas cumplir reparte mejor el trabajo que uno que se queda a medias.',
+        evidence: [{ label: 'Sesiones previstas/semana', value: String(f.plannedPerWeek) }, { label: 'Media real (últimas semanas)', value: kgTxt(f.avgPerWeekLast4) }],
+        action: { kind: 'adjust_plan', label: 'Revisar días del plan' },
+      });
+    }
+
+    // 5. Organización: el grupo prioritario se trabaja al final de la sesión
+    if (plan && (profile.priorityMuscles || []).length) {
+      for (const m of profile.priorityMuscles) {
+        const late = planExercises(plan).find(x => (musclesOf(x.ex.exId)[m] || 0) >= 1 && x.index >= 2);
+        const early = planExercises(plan).some(x => (musclesOf(x.ex.exId)[m] || 0) >= 1 && x.index < 2);
+        if (late && !early) {
+          add({
+            key: 'organizacion:' + m, type: 'organizacion', priority: 'baja',
+            title: 'Empieza por ' + MUSCLES[m].toLowerCase(),
+            explanation: MUSCLES[m] + ' es tu prioridad, pero lo entrenas al final de la sesión, cuando ya estás más cansado. Ponerlo primero permite trabajarlo con más calidad.',
+            evidence: [{ label: 'Posición actual', value: (late.index + 1) + 'º ejercicio de «' + late.day.name + '»' }],
+            action: { kind: 'move_first', dayId: late.day.id, exId: late.ex.exId, label: 'Mover ' + C.exName(late.ex.exId).toLowerCase() + ' al principio' },
+          });
+          break;
+        }
+      }
+    }
+
+    // 6. Recuperación
+    const lw = a.comparisons.lastWeekVsPrevious;
+    if (a.recovery && a.recovery.score != null && a.recovery.score < 0.45) {
+      add({
+        key: 'recuperacion:registro', type: 'recuperacion', priority: 'alta',
+        title: 'Prioriza recuperarte esta semana',
+        explanation: 'Tu último registro indica poco descanso o mucha fatiga. Mantén los pesos, deja 1–2 repeticiones más en reserva y cuida el sueño. Si notas dolor que no desaparece, consulta a un profesional.',
+        evidence: [{ label: 'Sueño (1–5)', value: String(a.recovery.sleep) }, { label: 'Energía (1–5)', value: String(a.recovery.energy) }, { label: 'Agujetas (1–5)', value: String(a.recovery.soreness) }],
+        action: { kind: 'none', label: 'Sin cambios en el plan' },
+      });
+    } else if (lw.previous && lw.previous.volumeKg > 0 && lw.delta.volumePct != null && lw.delta.volumePct > 30 && !wasDeload(plan, lw.previous.weekStart)) {
+      add({
+        key: 'recuperacion:salto-volumen', type: 'recuperacion', priority: 'media',
+        title: 'Cuidado con el salto de volumen',
+        explanation: 'La semana pasada moviste un ' + Math.round(lw.delta.volumePct) + ' % más de volumen que la anterior. Subidas tan grandes acumulan fatiga: esta semana mejor consolidar que seguir subiendo.',
+        evidence: [{ label: 'Volumen semana pasada', value: lw.last.volumeKg + ' kg' }, { label: 'Semana anterior', value: lw.previous.volumeKg + ' kg' }],
+        action: { kind: 'none', label: 'Sin cambios en el plan' },
+      });
+    }
+
+    // 7. Constancia
+    const c = a.consistency;
+    if (f.daysSinceLast != null && f.daysSinceLast >= 8) {
+      add({
+        key: 'consistencia:pausa', type: 'consistencia', priority: 'alta',
+        title: 'Vuelve con una sesión sencilla',
+        explanation: 'Llevas ' + f.daysSinceLast + ' días sin entrenar. Para retomar, haz la próxima sesión con un 10 % menos de peso: lo importante ahora es recuperar el hábito.',
+        evidence: [{ label: 'Días desde el último entrenamiento', value: String(f.daysSinceLast) }],
+        action: { kind: 'none', label: 'Sin cambios en el plan' },
+      });
+    } else if (c.adherencePct != null && c.adherencePct < 70) {
+      add({
+        key: 'consistencia:adherencia', type: 'consistencia', priority: 'media',
+        title: 'Haz el plan más fácil de cumplir',
+        explanation: 'Has completado el ' + c.adherencePct + ' % de las sesiones previstas. Fijar días y hora concretos, o acortar las sesiones, suele ayudar más que entrenar más fuerte.',
+        evidence: [{ label: 'Sesiones cumplidas', value: c.adherencePct + ' %' }],
+        action: { kind: 'adjust_plan', label: 'Revisar días y duración' },
+      });
+    }
+
+    return out.sort((x, y) => PRIO[x.priority] - PRIO[y.priority]);
+  }
+
+  /**
+   * Aplica la acción de una recomendación a una copia del plan. No modifica el original.
+   * Devuelve { plan, changes: [texto] } o lanza un error si el plan ya no encaja.
+   */
+  function applyRecommendation(plan, action) {
+    const p = JSON.parse(JSON.stringify(plan));
+    const day = p.days.find(d => d.id === action.dayId);
+    if (!day) throw new Error('Ese día ya no está en tu plan.');
+    const i = day.exercises.findIndex(e => e.exId === action.exId);
+    if (i < 0) throw new Error('Ese ejercicio ya no está en «' + day.name + '».');
+    const e = day.exercises[i];
+    const changes = [];
+    if (action.kind === 'sets') {
+      const to = Math.max(1, Math.min(10, e.sets + action.delta));
+      if (to === e.sets) throw new Error('Las series ya están en el límite.');
+      changes.push(day.name + ': ' + C.exName(e.exId) + ' pasa de ' + e.sets + ' a ' + to + ' series.');
+      e.sets = to;
+    } else if (action.kind === 'swap') {
+      if (!C.EXERCISES[action.newExId]) throw new Error('Ejercicio desconocido.');
+      changes.push(day.name + ': ' + C.exName(e.exId) + ' → ' + C.exName(action.newExId) + ' (mismas series y repeticiones).');
+      e.exId = action.newExId;
+    } else if (action.kind === 'move_first') {
+      if (i === 0) throw new Error('Ya es el primer ejercicio.');
+      day.exercises.splice(i, 1); day.exercises.unshift(e);
+      changes.push(day.name + ': ' + C.exName(e.exId) + ' pasa a ser el primer ejercicio.');
+    } else throw new Error('Esta recomendación no cambia el plan.');
+    day.edited = true;
+    return { plan: p, changes };
+  }
+
   const PREFERENCES = {
     maquinas: 'Máquinas', libre: 'Peso libre', cortas: 'Sesiones cortas',
     compuestos: 'Ejercicios compuestos', casa: 'Entreno en casa', cardio: 'Incluir cardio',
@@ -296,7 +497,7 @@
     return C.hash(s + '#' + p + '#' + (state.plan ? state.plan.id + (state.plan.days || []).map(d => d.edited ? 'e' : '').join('') : '')).toString(36);
   }
 
-  const api = { MUSCLES, PATTERN_MUSCLES, WEEKLY_SETS_GUIDE, PREFERENCES, musclesOf, aggregate, analyze, exerciseAnalysis, coachContext, fingerprint };
+  const api = { MUSCLES, PATTERN_MUSCLES, WEEKLY_SETS_GUIDE, PREFERENCES, REC_TYPES, recommendations, applyRecommendation, musclesOf, aggregate, analyze, exerciseAnalysis, coachContext, fingerprint };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Analysis = api;
 })(typeof window !== 'undefined' ? window : globalThis);
