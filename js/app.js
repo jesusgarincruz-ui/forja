@@ -137,7 +137,7 @@
   }
   const confirmDialog = (title, msg, okText, destructive) => alertDialog(title, msg, [{ text: 'Cancelar', value: false, style: 'cancel' }, { text: okText, value: true, style: destructive ? 'destructive' : 'default' }]);
 
-  function openSheet(renderFn, opts) { ui.sheet = { render: renderFn, full: opts && opts.full }; renderSheet(true); }
+  function openSheet(renderFn, opts) { ui.sheet = { render: renderFn, full: opts && opts.full, footer: opts && opts.footer }; renderSheet(true); }
   function closeSheet() {
     if (ui.returnTo) { const r = ui.returnTo; ui.returnTo = null; ui.sheet = { render: r, full: true }; renderSheet(true); return; }
     ui.sheet = null; $('#overlay-root').innerHTML = ''; document.body.style.overflow = '';
@@ -146,7 +146,7 @@
     const root = $('#overlay-root');
     if (!ui.sheet) { root.innerHTML = ''; document.body.style.overflow = ''; return; }
     const old = root.querySelector('.sheet'); const st = old && !fresh ? old.scrollTop : 0;
-    root.innerHTML = '<div class="backdrop" data-a="closeSheet"></div><div class="sheet' + (ui.sheet.full ? ' full' : '') + '" role="dialog" aria-modal="true" style="' + (fresh ? '' : 'animation:none') + '"><div class="grabber"></div>' + ui.sheet.render() + '</div>';
+    root.innerHTML = '<div class="backdrop" data-a="closeSheet"></div><div class="sheet' + (ui.sheet.full ? ' full' : '') + '" role="dialog" aria-modal="true" style="' + (fresh ? '' : 'animation:none') + '"><div class="grabber"></div>' + ui.sheet.render() + '</div>' + (ui.sheet.footer ? ui.sheet.footer() : '');
     root.querySelector('.sheet').scrollTop = st;
     document.body.style.overflow = 'hidden';
   }
@@ -432,38 +432,59 @@
     push('edit', {});
   }
   const edDirty = () => ui.ed && JSON.stringify(ui.ed.draft) !== ui.ed.orig;
-  function stepper(i, k, val, label) {
-    return '<div class="step-row"><span class="step-label">' + label + '</span><div class="stepper" role="group" aria-label="' + label + '">' +
-      '<button data-a="edStep" data-i="' + i + '" data-k="' + k + '" data-d="-1" aria-label="Menos ' + label.toLowerCase() + '">−</button><span class="step-val">' + val + '</span>' +
-      '<button data-a="edStep" data-i="' + i + '" data-k="' + k + '" data-d="1" aria-label="Más ' + label.toLowerCase() + '">+</button></div></div>';
+  /** Músculos principales y material de un ejercicio, para los subtítulos del selector y del editor. */
+  function exInfo(id) {
+    const ex = C.EXERCISES[id] || {}, m = AN.musclesOf(id);
+    const prim = Object.keys(m).filter(k => m[k] >= 1);
+    const gear = ex.custom ? 'Ejercicio propio' : (ex.equip || []).length ? ex.equip.map(e => C.EQUIPMENT[e]).join(' + ') : 'Peso corporal';
+    return { prim, sub: [prim.map(k => AN.MUSCLES[k]).join(', '), gear].filter(Boolean).join(' · ') };
+  }
+  const avatar = id => '<span class="ex-avatar" aria-hidden="true">' + esc(C.exName(id).charAt(0).toUpperCase()) + '</span>';
+  function miniStep(i, k, val, label) {
+    return '<span class="mini-step" role="group" aria-label="' + label + '"><button data-a="edStep" data-i="' + i + '" data-k="' + k + '" data-d="-1" aria-label="Menos ' + label + '">−</button><span class="v">' + val + '</span>' +
+      '<button data-a="edStep" data-i="' + i + '" data-k="' + k + '" data-d="1" aria-label="Más ' + label + '">+</button></span>';
+  }
+  function edCard(e, i) {
+    const name = C.exName(e.exId), secs = unitOf(e.exId) === 's', target = e.repsMin + (e.repsMax !== e.repsMin ? '–' + e.repsMax : '') + (secs ? ' s' : ' reps');
+    return '<section class="rt-card" aria-label="' + esc(name) + '"><div class="rt-head">' + avatar(e.exId) +
+      '<div class="grow"><div class="rt-name">' + esc(name) + '</div><div class="xs muted">' + esc(exInfo(e.exId).sub) + '</div></div>' +
+      '<button class="icon-btn" data-a="edExMenu" data-i="' + i + '" aria-label="Opciones de ' + esc(name) + '">' + I.more + '</button></div>' +
+      '<div class="rt-opt"><span class="rt-l">Descanso</span>' + miniStep(i, 'rest', mmss(e.rest), 'descanso') + '</div>' +
+      '<div class="rt-opt"><span class="rt-l">' + (secs ? 'Segundos' : 'Repeticiones') + '</span><span class="row" style="gap:6px">' + miniStep(i, 'repsMin', e.repsMin, 'mínimo') + '<span class="muted">–</span>' + miniStep(i, 'repsMax', e.repsMax, 'máximo') + '</span></div>' +
+      '<div class="rt-sets"><div class="rt-row head"><span>Serie</span><span>Objetivo</span><span></span></div>' +
+      Array.from({ length: e.sets }, (_, n) => '<div class="rt-row"><span class="n">' + (n + 1) + '</span><span>' + target + '</span><button class="icon-btn sm" data-a="edSetDel" data-i="' + i + '" aria-label="Quitar serie ' + (n + 1) + '"' + (e.sets <= 1 ? ' disabled' : '') + '>✕</button></div>').join('') +
+      '</div><button class="add-set" data-a="edStep" data-i="' + i + '" data-k="sets" data-d="1"' + (e.sets >= 10 ? ' disabled' : '') + '>+ Añadir serie</button></section>';
   }
   PAGES.edit = function () {
     const ed = ui.ed; if (!ed) return navbar('Editar') + '<div class="screen"></div>';
     const d = ed.draft, title = ed.kind === 'new' ? 'Nuevo entrenamiento' : ed.kind === 'plan' ? 'Editar sesión' : 'Editar entrenamiento';
-    let h = navbar(title, { backAction: 'edCancel', backLabel: 'Cancelar', right: '<button class="nav-btn strong" data-a="edSave">Guardar</button>' }) + '<div class="screen">';
-    h += '<h1 class="large-title mt12" style="font-size:30px">' + title + '</h1>';
-    h += '<label class="field-label mt16" for="ed-name">Nombre</label><input id="ed-name" class="field" maxlength="40" data-bind="ed.name" value="' + esc(d.name) + '" placeholder="Ej.: Pierna y glúteo">';
-    if (ed.kind === 'plan') h += '<label class="field-label mt16" for="ed-focus">Enfoque (opcional)</label><input id="ed-focus" class="field" maxlength="60" data-bind="ed.focus" value="' + esc(d.focus) + '" placeholder="Ej.: Empuje y tirón horizontal">';
-    h += '<div class="section-h"><h2>Ejercicios</h2><span class="xs muted">' + d.exercises.length + '</span></div>';
-    if (!d.exercises.length) h += '<div class="card small muted">Todavía no hay ejercicios. Añade el primero con el botón de abajo.</div>';
-    h += d.exercises.map((e, i) => '<div class="ed-card"><div class="row" style="align-items:flex-start;gap:4px"><div class="grow" style="padding-top:10px"><div class="ex-name" style="font-size:17px;font-weight:700">' + (i + 1) + '. ' + esc(C.exName(e.exId)) + '</div></div>' +
-      '<button class="icon-btn sm" data-a="edMove" data-i="' + i + '" data-d="-1" aria-label="Subir"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
-      '<button class="icon-btn sm" data-a="edMove" data-i="' + i + '" data-d="1" aria-label="Bajar"' + (i === d.exercises.length - 1 ? ' disabled' : '') + '>↓</button>' +
-      '<button class="icon-btn sm danger" data-a="edRemove" data-i="' + i + '" aria-label="Quitar ' + esc(C.exName(e.exId)) + '">✕</button></div>' +
-      stepper(i, 'sets', e.sets, 'Series') + stepper(i, 'repsMin', e.repsMin, unitOf(e.exId) === 's' ? 'Segundos mín.' : 'Reps mínimas') + stepper(i, 'repsMax', e.repsMax, unitOf(e.exId) === 's' ? 'Segundos máx.' : 'Reps máximas') + stepper(i, 'rest', mmss(e.rest), 'Descanso') + '</div>').join('');
-    h += '<button class="btn secondary block big mt16" data-a="edAddEx">+ Añadir ejercicio</button>';
-    h += '<p class="group-foot">Cuando llegues a las repeticiones máximas en todas las series, la app te propondrá subir el peso.</p>';
-    h += '<button class="btn primary block big mt24" data-a="edSave">Guardar</button>';
-    if (ed.kind === 'custom') h += '<button class="btn danger block mt12" data-a="edDelete">Eliminar entrenamiento</button>';
+    let h = navbar(title, { backAction: 'edCancel', backLabel: 'Cancelar', right: '<button class="btn primary sm" data-a="edSave">Guardar</button>' }) + '<div class="screen">';
+    h += '<input id="ed-name" class="title-input mt12" maxlength="40" data-bind="ed.name" value="' + esc(d.name) + '" placeholder="Título del entrenamiento" aria-label="Título del entrenamiento">';
+    if (ed.kind === 'plan') h += '<input id="ed-focus" class="field mt8" maxlength="60" data-bind="ed.focus" value="' + esc(d.focus) + '" placeholder="Enfoque (opcional), p. ej.: empuje y tirón" aria-label="Enfoque">';
+    if (!d.exercises.length) h += '<div class="rt-empty"><div class="art">' + I.dumbbell + '</div><p>Empieza añadiendo un ejercicio a tu entrenamiento.</p></div>';
+    h += d.exercises.map(edCard).join('');
+    h += '<button class="btn primary block big mt16" data-a="edAddEx">+ Añadir ejercicio</button>';
+    if (d.exercises.length) h += '<p class="group-foot">Cuando llegues al máximo de repeticiones en todas las series, la app te propondrá subir el peso. Para reordenar o cambiar un ejercicio, toca ⋯.</p>';
+    if (ed.kind === 'custom') h += '<button class="btn danger block mt24" data-a="edDelete">Eliminar entrenamiento</button>';
     if (ed.kind === 'plan') h += '<p class="group-foot" style="text-align:center">El cambio se guarda en tu plan. Si más adelante generas un plan nuevo, esta edición se sustituirá.</p>';
     return h + '</div>';
   };
+  function edExMenuSheet(i) {
+    const n = ui.ed.draft.exercises.length;
+    return '<div class="sheet-title" style="margin:6px 0 14px">' + esc(C.exName(ui.ed.draft.exercises[i].exId)) + '</div><div class="list">' +
+      '<button class="list-item" data-a="edReplace" data-i="' + i + '"><span class="title">Reemplazar ejercicio</span></button>' +
+      '<button class="list-item" data-a="edMenuMove" data-i="' + i + '" data-d="-1"' + (i === 0 ? ' disabled' : '') + '><span class="title">Mover arriba</span></button>' +
+      '<button class="list-item" data-a="edMenuMove" data-i="' + i + '" data-d="1"' + (i === n - 1 ? ' disabled' : '') + '><span class="title">Mover abajo</span></button>' +
+      '<button class="list-item" data-a="edMenuRemove" data-i="' + i + '"><span class="title down">Quitar ejercicio</span></button></div>' +
+      '<button class="btn plain block mt16" data-a="closeSheet">Cancelar</button>';
+  }
   function chooseSheet() {
     const g = guide();
     return '<div class="navbar"><span style="min-width:72px"></span><div class="nav-title">Elegir entrenamiento</div><button class="nav-btn strong" data-a="closeSheet">Cerrar</button></div>' +
+      '<button class="btn primary block big mt8" data-a="startEmpty">+ Empezar entrenamiento vacío</button>' +
+      '<button class="btn secondary block mt8" data-a="edNew">Crear entrenamiento nuevo</button>' +
       '<div class="group-label">Tu plan</div><div class="list">' + g.days.map(d => '<button class="list-item" data-a="start" data-v="' + d.id + '"><span class="grow"><span class="title" style="display:block">' + esc(d.name) + '</span><span class="sub">' + esc(d.focus || '') + '</span></span>' + (d.done ? '<span class="badge good">✓ Hecha</span>' : '') + '<span class="chev">›</span></button>').join('') + '</div>' +
-      '<div class="group-label">Mis entrenamientos</div>' + (S.custom.length ? '<div class="list">' + S.custom.map(w => '<button class="list-item" data-a="start" data-c="' + w.id + '"><span class="grow"><span class="title" style="display:block">' + esc(w.name) + '</span><span class="sub">' + w.exercises.length + ' ejercicios</span></span><span class="chev">›</span></button>').join('') + '</div>' : '<p class="small muted" style="margin:0 16px">Aún no has creado ninguno.</p>') +
-      '<button class="btn secondary block mt16" data-a="edNew">+ Crear entrenamiento</button>';
+      '<div class="group-label">Mis entrenamientos</div>' + (S.custom.length ? '<div class="list">' + S.custom.map(w => '<button class="list-item" data-a="start" data-c="' + w.id + '"><span class="grow"><span class="title" style="display:block">' + esc(w.name) + '</span><span class="sub">' + w.exercises.length + ' ejercicios</span></span><span class="chev">›</span></button>').join('') + '</div>' : '<p class="small muted" style="margin:0 16px">Aún no has creado ninguno.</p>');
   }
 
   // ---------- Página: día del plan ----------
@@ -529,7 +550,8 @@
         (ex.showNote || ex.note ? '<div class="ex-note"><textarea data-wknote="' + ei + '" placeholder="Nota: sensaciones, técnica, ajustes de la máquina…" aria-label="Nota del ejercicio">' + esc(ex.note) + '</textarea></div>' : '') +
         '</section>';
     }).join('');
-    h += '<button class="btn plain block mt16" data-a="addExercise">+ Añadir ejercicio</button>' +
+    if (!a.exercises.length) h += '<div class="rt-empty"><div class="art">' + I.dumbbell + '</div><p>Entrenamiento vacío. Añade los ejercicios que vayas a hacer.</p></div>';
+    h += '<button class="btn primary block big mt16" data-a="addExercise">+ Añadir ejercicio</button>' +
       '<label class="field-label mt24" for="wk-note">Notas de la sesión</label><textarea id="wk-note" class="field" data-wknote="session" placeholder="¿Cómo ha ido?">' + esc(a.note) + '</textarea>' +
       '<button class="btn danger block mt24" data-a="discard">Descartar entrenamiento</button>' +
       '<p class="group-foot" style="text-align:center">Si dejas un campo vacío, al marcar ✓ se usa el valor sugerido en gris.</p></div>';
@@ -1143,23 +1165,102 @@
     return '<div class="sheet-title" style="margin:6px 0 14px">' + esc(C.exName(ex.exId)) + '</div><div class="list">' +
       '<button class="list-item" data-a="exNote" data-e="' + ei + '"><span class="title">' + (ex.showNote || ex.note ? 'Ocultar nota' : 'Añadir nota') + '</span></button>' +
       '<button class="list-item" data-a="exHistory" data-e="' + ei + '"><span class="title">Ver historial y récords</span></button>' +
+      '<button class="list-item" data-a="exReplace" data-e="' + ei + '"><span class="title">Reemplazar ejercicio</span></button>' +
       '<button class="list-item" data-a="removeEx" data-e="' + ei + '"><span class="title down">Quitar de esta sesión</span></button></div>' +
       '<div class="group-label">Cambiar por</div>' + (alts.length ? '<div class="list">' + alts.map(id => '<button class="list-item" data-a="swapEx" data-e="' + ei + '" data-v="' + id + '"><span class="title">' + esc(C.exName(id)) + '</span><span class="chev">›</span></button>').join('') + '</div>' : '<p class="small muted" style="margin:0 16px">No hay alternativas con tu equipamiento y limitaciones.</p>') +
       '<button class="btn plain block mt16" data-a="closeSheet">Cancelar</button>';
   }
-  function addExSheet() {
-    const groups = {};
-    const ids = Object.keys(C.EXERCISES).sort((a, b) => (C.EXERCISES[a].custom ? -1 : 0) - (C.EXERCISES[b].custom ? -1 : 0));
-    ids.forEach(id => { const p = C.EXERCISES[id].pattern; (groups[p] = groups[p] || []).push(id); });
-    const order = ['custom'].concat(Object.keys(groups).filter(p => p !== 'custom'));
-    return '<div class="navbar"><button class="nav-btn" data-a="closeSheet">Cancelar</button><div class="nav-title">Añadir ejercicio</div><span style="min-width:72px"></span></div>' +
-      '<input id="ex-search" class="field mt8" type="search" placeholder="Buscar ejercicio" aria-label="Buscar ejercicio" autocomplete="off">' +
-      order.filter(p => groups[p]).map(p => '<div class="ex-group" data-group="' + p + '"><div class="group-label">' + cap(C.PATTERN_LABEL[p] || p) + '</div><div class="list">' + groups[p].map(id => {
-        const ok = C.available(id, S.profile);
-        return '<button class="list-item" data-a="addExGo" data-v="' + id + '" data-name="' + esc(C.exName(id).toLowerCase()) + '"><span class="grow"><span class="title" style="display:block">' + esc(C.exName(id)) + '</span>' + (ok ? '' : '<span class="sub">No encaja con tu material o tus lesiones</span>') + '</span><span class="chev">+</span></button>';
-      }).join('') + '</div></div>').join('') +
-      '<div class="group-label">¿No está en la lista?</div><div class="card"><label class="field-label" for="new-ex-name">Crea tu propio ejercicio</label><input id="new-ex-name" class="field" style="background:var(--fill)" maxlength="60" placeholder="Ej.: Remo en máquina Hammer" autocomplete="off">' +
-      '<button class="btn secondary block mt12" data-a="newEx">Crear y añadir</button></div>';
+  // Selector de ejercicios: buscar, filtrar por músculo y material, y marcar varios a la vez.
+  const normTxt = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const GEAR_FILTER = Object.assign({ ninguno: 'Peso corporal' }, C.EQUIPMENT, { propio: 'Ejercicios propios' });
+  function openPicker(target, mode, index) {
+    ui.pick = { target, mode: mode || 'add', index, sel: [], q: '', muscle: '', equip: '', creating: false };
+    openSheet(pickerSheet, { full: true, footer: pickFooter }); applyPickFilter();
+  }
+  function pickTargetIds() {
+    const p = ui.pick;
+    return p.target === 'editor' ? (ui.ed ? ui.ed.draft.exercises.map(e => e.exId) : []) : (S.active ? S.active.exercises.map(e => e.exId) : []);
+  }
+  function pickerSheet() {
+    const p = ui.pick;
+    if (!p) return '';
+    if (p.creating) return pickCreateView();
+    const replace = p.mode === 'replace', inTarget = new Set(pickTargetIds());
+    const ids = Object.keys(C.EXERCISES).sort((a, b) => C.exName(a).localeCompare(C.exName(b), 'es'));
+    const recent = [];
+    C.sortSessions(S.sessions).reverse().forEach(s => s.exercises.forEach(e => { if (C.EXERCISES[e.exId] && !recent.includes(e.exId) && recent.length < 8) recent.push(e.exId); }));
+    const row = id => {
+      const ex = C.EXERCISES[id], info = exInfo(id), ok = C.available(id, S.profile);
+      const gear = ex.custom ? 'propio' : ex.equip.length ? ex.equip.join(' ') : 'ninguno';
+      return '<button class="pick-row" data-a="pickToggle" data-v="' + id + '" data-name="' + esc(normTxt(C.exName(id))) + '" data-m="' + info.prim.join(' ') + '" data-e="' + gear + '"' + (replace ? '' : ' aria-pressed="' + p.sel.includes(id) + '"') + '>' +
+        avatar(id) + '<span class="grow"><span class="title">' + esc(C.exName(id)) + '</span><span class="sub">' + esc(info.sub) + (inTarget.has(id) ? ' · <b>ya añadido</b>' : '') + '</span>' +
+        (ok ? '' : '<span class="sub warn-t">No encaja con tu material o tus lesiones</span>') + '</span>' +
+        (replace ? '<span class="chev">›</span>' : '<span class="pick-check" aria-hidden="true">' + I.check + '</span>') + '</button>';
+    };
+    const opts = (map, val, all) => '<option value="">' + all + '</option>' + Object.keys(map).map(k => '<option value="' + k + '"' + (val === k ? ' selected' : '') + '>' + esc(map[k]) + '</option>').join('');
+    return '<div class="pick-head"><div class="navbar"><button class="nav-btn" data-a="closeSheet">Cancelar</button><div class="nav-title">' + (replace ? 'Reemplazar ejercicio' : 'Añadir ejercicios') + '</div><button class="nav-btn strong" data-a="pickCreate">Crear</button></div>' +
+      '<input id="ex-search" class="field search" type="search" placeholder="Buscar ejercicio" aria-label="Buscar ejercicio" autocomplete="off" value="' + esc(p.q) + '">' +
+      '<div class="pick-filters"><label class="pill-select"><span class="sr-only">Filtrar por músculo</span><select data-pick="muscle" class="' + (p.muscle ? 'on' : '') + '">' + opts(AN.MUSCLES, p.muscle, 'Todos los músculos') + '</select></label>' +
+      '<label class="pill-select"><span class="sr-only">Filtrar por material</span><select data-pick="equip" class="' + (p.equip ? 'on' : '') + '">' + opts(GEAR_FILTER, p.equip, 'Todo el material') + '</select></label></div></div>' +
+      (recent.length ? '<div class="ex-group" data-group="recent"><div class="group-label">Recientes</div><div class="list">' + recent.map(row).join('') + '</div></div>' : '') +
+      '<div class="ex-group" data-group="all"><div class="group-label">Todos los ejercicios</div><div class="list">' + ids.map(row).join('') + '</div></div>' +
+      '<div class="pick-empty" hidden><p class="muted small">Ningún ejercicio coincide con la búsqueda.</p><button class="btn secondary" data-a="pickCreate">Crear ejercicio propio</button></div>' +
+      (replace ? '' : '<div class="pick-spacer"></div>');
+  }
+  /** Botón fijo al pie del selector (fuera de la hoja para que no se desplace con la lista). */
+  function pickFooter() {
+    const p = ui.pick;
+    if (!p || p.creating || p.mode === 'replace') return '';
+    return '<div class="pick-bar"><button class="btn primary block big" data-a="pickAdd"' + (p.sel.length ? '' : ' disabled') + '>' + pickLabel(p.sel.length) + '</button></div>';
+  }
+  const pickLabel = n => n ? 'Añadir ' + n + (n === 1 ? ' ejercicio' : ' ejercicios') : 'Marca los ejercicios que quieras';
+  function applyPickFilter() {
+    const p = ui.pick; if (!p || p.creating) return;
+    const q = normTxt(p.q.trim()), any = !!(q || p.muscle || p.equip);
+    let shown = 0;
+    document.querySelectorAll('.sheet .pick-row').forEach(b => {
+      const vis = (!q || b.dataset.name.includes(q)) && (!p.muscle || b.dataset.m.split(' ').includes(p.muscle)) && (!p.equip || b.dataset.e.split(' ').includes(p.equip));
+      b.hidden = !vis; if (vis && b.closest('[data-group="all"]')) shown++;
+    });
+    const rg = document.querySelector('.sheet [data-group="recent"]'); if (rg) rg.hidden = any;
+    const al = document.querySelector('.sheet [data-group="all"] .group-label'); if (al) al.textContent = any ? (shown === 1 ? '1 resultado' : shown + ' resultados') : 'Todos los ejercicios';
+    const ag = document.querySelector('.sheet [data-group="all"]'); if (ag) ag.hidden = !shown;
+    const em = document.querySelector('.sheet .pick-empty'); if (em) em.hidden = shown > 0;
+  }
+  function updatePickBar() {
+    const b = document.querySelector('#overlay-root [data-a="pickAdd"]'); if (!b) return;
+    b.disabled = !ui.pick.sel.length; b.textContent = pickLabel(ui.pick.sel.length);
+  }
+  function pickCreateView() {
+    const p = ui.pick;
+    return '<div class="navbar"><button class="nav-btn" data-a="pickCreateCancel">' + I.back + 'Volver</button><div class="nav-title">Nuevo ejercicio</div><span style="min-width:72px"></span></div>' +
+      '<label class="field-label mt16" for="new-ex-name">Nombre</label><input id="new-ex-name" class="field" maxlength="60" placeholder="Ej.: Remo en máquina Hammer" autocomplete="off" value="' + esc(p.q) + '">' +
+      '<label class="field-label mt16" for="new-ex-muscle">Músculo principal</label><select id="new-ex-muscle" class="field"><option value="">Sin especificar</option>' + Object.keys(AN.MUSCLES).map(k => '<option value="' + k + '"' + (p.muscle === k ? ' selected' : '') + '>' + AN.MUSCLES[k] + '</option>').join('') + '</select>' +
+      '<p class="group-foot">El músculo sirve para que el análisis del Coach cuente bien tus series semanales.</p>' +
+      '<button class="btn primary block big mt24" data-a="pickCreateGo">' + (p.mode === 'replace' ? 'Crear y usar' : 'Crear y marcar') + '</button>';
+  }
+  function defaultEx(id) {
+    const g = C.GOALS[S.profile && S.profile.goal] || C.GOALS.hipertrofia, secs = unitOf(id) === 's';
+    return { exId: id, sets: 3, repsMin: secs ? 30 : g.reps[0], repsMax: secs ? 45 : g.reps[1], rir: g.rir, rest: g.restAcc, main: false };
+  }
+  function addExercisesTo(target, ids) {
+    if (target === 'editor' && ui.ed) {
+      ids.forEach(id => ui.ed.draft.exercises.push(defaultEx(id))); render();
+      setTimeout(() => { const c = document.querySelectorAll('.rt-card'); const el = c[c.length - ids.length]; if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 50);
+    } else if (S.active) {
+      ids.forEach(id => { const pe = defaultEx(id); pe.suggestion = C.loadSuggestion(S.sessions, pe); S.active.exercises.push(makeActiveEx(pe)); });
+      save(); render();
+      setTimeout(() => { const c = document.querySelectorAll('.ex-card'); const el = c[c.length - ids.length]; if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 50);
+    } else return;
+    toast(ids.length === 1 ? 'Añadido: ' + C.exName(ids[0]) : 'Añadidos ' + ids.length + ' ejercicios');
+  }
+  function pickReplace(id) {
+    const p = ui.pick; ui.pick = null; closeSheet();
+    if (p.target === 'editor' && ui.ed) {
+      const old = ui.ed.draft.exercises[p.index], x = Object.assign({}, old, { exId: id });
+      if (unitOf(id) !== unitOf(old.exId)) { const d = defaultEx(id); x.repsMin = d.repsMin; x.repsMax = d.repsMax; }
+      ui.ed.draft.exercises[p.index] = x; render(); toast('Cambiado por ' + C.exName(id));
+    } else if (S.active) A.swapEx({ dataset: { e: p.index, v: id } });
   }
 
   // ---------- Acciones ----------
@@ -1185,7 +1286,36 @@
       [ex[i], ex[j]] = [ex[j], ex[i]]; render();
     },
     edRemove: el => { const ex = ui.ed.draft.exercises.splice(+el.dataset.i, 1)[0]; render(); toast('Quitado: ' + C.exName(ex.exId)); },
-    edAddEx: () => { ui.addTarget = 'editor'; openSheet(addExSheet, { full: true }); },
+    edAddEx: () => openPicker('editor'),
+    edExMenu: el => openSheet(() => edExMenuSheet(+el.dataset.i)),
+    edReplace: el => { closeSheet(); openPicker('editor', 'replace', +el.dataset.i); },
+    edMenuMove: el => { closeSheet(); A.edMove(el); },
+    edMenuRemove: el => { closeSheet(); A.edRemove(el); },
+    edSetDel: el => A.edStep({ dataset: { i: el.dataset.i, k: 'sets', d: -1 } }),
+    pickToggle: el => {
+      const p = ui.pick, id = el.dataset.v;
+      if (p.mode === 'replace') return pickReplace(id);
+      const i = p.sel.indexOf(id); if (i >= 0) p.sel.splice(i, 1); else p.sel.push(id);
+      document.querySelectorAll('.sheet .pick-row[data-v="' + id + '"]').forEach(b => b.setAttribute('aria-pressed', String(i < 0)));
+      updatePickBar();
+    },
+    pickAdd: () => { const p = ui.pick; if (!p || !p.sel.length) return; ui.pick = null; closeSheet(); addExercisesTo(p.target, p.sel.slice()); },
+    pickCreate: () => { const i = $('#ex-search'); if (i) ui.pick.q = i.value.trim(); ui.pick.creating = true; renderSheet(false); setTimeout(() => { const n = $('#new-ex-name'); if (n) n.focus(); }, 50); },
+    pickCreateCancel: () => { ui.pick.creating = false; renderSheet(false); applyPickFilter(); },
+    pickCreateGo: () => {
+      const p = ui.pick, input = $('#new-ex-name'), muscle = $('#new-ex-muscle').value;
+      let id;
+      try { const r = C.makeCustomExercise(input.value); if (muscle) r.def.muscle = muscle; id = r.id; S.customExercises[id] = r.def; C.registerCustomExercises({ [id]: r.def }); save(); toast('Creado: ' + C.exName(id), 'success'); }
+      catch (e) { if (e.existingId) { id = e.existingId; toast(e.message + ' Lo he marcado.'); } else { toast(e.message, 'error'); input.focus(); return; } }
+      if (p.mode === 'replace') return pickReplace(id);
+      p.creating = false; p.q = ''; if (!p.sel.includes(id)) p.sel.push(id);
+      renderSheet(false); applyPickFilter();
+    },
+    startEmpty: () => {
+      if (S.active) { closeSheet(); ui.workoutOpen = true; render({ top: true }); return; }
+      S.active = { id: C.uid(), dayId: 'libre', planId: null, title: 'Entrenamiento libre', startedAt: new Date().toISOString(), note: '', rest: null, showMsg: false, motivation: '', exercises: [] };
+      closeSheet(); ui.workoutOpen = true; ui.stack = []; save(); render({ top: true }); openPicker('workout');
+    },
     edSave: () => {
       const ed = ui.ed, d = ed.draft; d.name = (d.name || '').trim(); if (d.focus != null) d.focus = d.focus.trim();
       const errs = C.validateWorkout(d); if (errs.length) return toast(errs[0], 'error');
@@ -1210,13 +1340,6 @@
       if (!(await confirmDialog('¿Eliminar «' + w.name + '»?', 'Se borra la rutina. Las sesiones que ya registraste con ella se mantienen en tu historial.', 'Eliminar', true))) return;
       S.custom = S.custom.filter(x => x.id !== w.id); save(); ui.ed = null;
       ui.stack = ui.stack.filter(x => !(x.page === 'custom' && x.id === w.id) && x.page !== 'edit'); render({ top: true }); toast('Entrenamiento eliminado');
-    },
-    newEx: () => {
-      const input = $('#new-ex-name');
-      let id;
-      try { const r = C.makeCustomExercise(input.value); id = r.id; S.customExercises[id] = r.def; C.registerCustomExercises({ [id]: r.def }); save(); }
-      catch (e) { if (e.existingId) id = e.existingId; else { toast(e.message, 'error'); input.focus(); return; } }
-      A.addExGo({ dataset: { v: id } });
     },
     saveAsCustom: el => {
       const s = S.sessions.find(x => x.id === el.dataset.v), w = C.workoutFromSession(s);
@@ -1439,21 +1562,8 @@
       S.active.exercises[ei] = makeActiveEx(pe);
       closeSheet(); save(); render(); toast('Cambiado por ' + C.exName(id));
     },
-    addExercise: () => { ui.addTarget = 'workout'; openSheet(addExSheet, { full: true }); },
-    addExGo: el => {
-      const id = el.dataset.v, g = C.GOALS[S.profile.goal];
-      if (ui.addTarget === 'editor' && ui.ed) {
-        ui.ed.draft.exercises.push({ exId: id, sets: 3, repsMin: C.EXERCISES[id].unit === 's' ? 30 : g.reps[0], repsMax: C.EXERCISES[id].unit === 's' ? 45 : g.reps[1], rir: g.rir, rest: g.restAcc, main: false });
-        closeSheet(); render(); toast('Añadido: ' + C.exName(id));
-        setTimeout(() => { const b = document.querySelector('[data-a="edAddEx"]'); if (b) b.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 50);
-        return;
-      }
-      const pe = { exId: id, sets: 3, repsMin: g.reps[0], repsMax: g.reps[1], rir: g.rir, rest: g.restAcc };
-      pe.suggestion = C.loadSuggestion(S.sessions, pe);
-      S.active.exercises.push(makeActiveEx(pe)); closeSheet(); save(); render();
-      setTimeout(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }), 50);
-      toast('Añadido: ' + C.exName(id));
-    },
+    addExercise: () => openPicker('workout'),
+    exReplace: el => { closeSheet(); openPicker('workout', 'replace', +el.dataset.e); },
     finish: () => finishWorkout(),
     discard: async () => {
       if (!(await confirmDialog('¿Descartar el entrenamiento?', 'Se perderán todas las series registradas en esta sesión.', 'Descartar', true))) return;
@@ -1528,15 +1638,11 @@
   document.addEventListener('change', e => {
     const el = e.target;
     if (el.matches('input[type=checkbox][data-a]')) A[el.dataset.a](el, e);
+    if (el.dataset.pick && ui.pick) { ui.pick[el.dataset.pick] = el.value; el.classList.toggle('on', !!el.value); applyPickFilter(); }
   });
   document.addEventListener('input', e => {
     const el = e.target;
-    if (el.id === 'ex-search') {
-      const q = el.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      document.querySelectorAll('.sheet [data-name]').forEach(b => { b.hidden = q && !b.dataset.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q); });
-      document.querySelectorAll('.sheet .ex-group').forEach(g => { g.hidden = !g.querySelector('[data-name]:not([hidden])'); });
-      return;
-    }
+    if (el.id === 'ex-search') { if (ui.pick) { ui.pick.q = el.value; applyPickFilter(); } return; }
     if (el.dataset.bind) {
       const [d, k] = el.dataset.bind.split('.');
       if (d === 'settings') { S.settings[k] = el.value.trim(); ui.serviceTest = null; save(); return; }
