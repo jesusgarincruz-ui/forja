@@ -46,6 +46,26 @@ for (const n of [2, 3, 4, 5, 6]) t(n + ' días → ' + C.SPLITS[n].name, () => {
   assert.strictEqual(p.days.length, n);
   p.days.forEach((d, i) => { assert.ok(d.exercises.length >= 3); assert.strictEqual(d.weekday, days[i]); assert.ok(C.EXERCISES[d.exercises[0].exId].main, d.name + ' empieza por un accesorio'); });
 });
+t('catálogo ampliado: cada ejercicio tiene sus 2 fotos y datos válidos', () => {
+  const fs = require('fs'), path = require('path'), AN = require('../js/analysis.js');
+  const ids = Object.keys(C.EXERCISES); assert.ok(ids.length >= 120, 'solo ' + ids.length);
+  ids.forEach(id => {
+    const e = C.EXERCISES[id];
+    assert.ok(C.PATTERN_LABEL[e.pattern], id + ': patrón');
+    e.equip.forEach(q => assert.ok(C.EQUIPMENT[q], id + ': material ' + q));
+    e.avoid.forEach(q => assert.ok(C.INJURIES[q], id + ': lesión ' + q));
+    Object.keys(AN.musclesOf(id)).forEach(m => assert.ok(AN.MUSCLES[m], id + ': músculo ' + m));
+    assert.ok(C.hasMedia(id), id + ': sin fotos');
+    [0, 1].forEach(n => assert.ok(fs.statSync(path.join(__dirname, '..', 'img', 'ex', id + '-' + n + '.jpg')).size > 3000, id + ': foto ' + n));
+  });
+});
+t('el generador no cambia: solo usa el catálogo base, las alternativas incluyen el ampliado', () => {
+  const prof = { goal: 'hipertrofia', level: 'intermedio', days: [0, 2, 4, 5], minutes: 75, equipment: Object.keys(C.EQUIPMENT), injuries: [] };
+  const plan = C.generatePlanLocal(prof);
+  plan.days.forEach(d => d.exercises.forEach(e => assert.ok(!C.EXERCISES[e.exId].noGen, 'el plan usa ' + e.exId)));
+  assert.ok(C.alternatives('press_banca', prof).includes('press_inclinado_barra'));
+  assert.ok(!C.hasMedia('u_inventado'));
+});
 t('la duración limita los ejercicios', () => {
   const p30 = C.generatePlanLocal(Object.assign({}, base, { minutes: 30 })), p90 = C.generatePlanLocal(Object.assign({}, base, { minutes: 90 }));
   assert.ok(p30.days.every(d => d.exercises.length <= 3)); assert.ok(p90.days.some(d => d.exercises.length > 5));

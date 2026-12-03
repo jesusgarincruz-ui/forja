@@ -21,7 +21,7 @@
   };
   const EQUIPMENT = {
     barra: 'Barra y discos', mancuernas: 'Mancuernas', maquinas: 'Máquinas',
-    poleas: 'Poleas', banco: 'Banco', dominadas: 'Barra de dominadas',
+    poleas: 'Poleas', banco: 'Banco', dominadas: 'Barra de dominadas', kettlebell: 'Kettlebell',
   };
   const INJURIES = { hombro: 'Hombro', rodilla: 'Rodilla', lumbar: 'Zona lumbar', muneca: 'Muñeca', codo: 'Codo' };
   const WEEKDAYS = ['L', 'M', 'X', 'J', 'V', 'S', 'D']; // índice 0 = lunes
@@ -65,7 +65,97 @@
     pallof: { name: 'Press Pallof', pattern: 'core', equip: ['poleas'], avoid: [], main: false, inc: 2.5 },
     dead_bug: { name: 'Dead bug', pattern: 'core', equip: [], avoid: [], main: false, inc: 0, bodyweight: true },
     gemelos: { name: 'Elevación de talones', pattern: 'calves', equip: [], avoid: [], main: false, inc: 2 },
+
+    // --- Catálogo ampliado (fotos: free-exercise-db, dominio público). noGen: no los usa el generador de planes, sí el selector y las alternativas.
+    press_inclinado_barra: {name: 'Press inclinado con barra', pattern: 'hpush', equip: ['barra', 'banco'], avoid: ['hombro'], main: true, inc: 2.5, noGen: true},
+    press_inclinado_mancuernas: {name: 'Press inclinado con mancuernas', pattern: 'hpush', equip: ['mancuernas', 'banco'], avoid: [], main: true, inc: 2, noGen: true},
+    press_declinado_barra: {name: 'Press declinado con barra', pattern: 'hpush', equip: ['barra', 'banco'], avoid: ['hombro'], main: true, inc: 2.5, noGen: true},
+    press_inclinado_maquina: {name: 'Press inclinado en máquina', pattern: 'hpush', equip: ['maquinas'], avoid: [], main: true, inc: 2.5, noGen: true},
+    press_banca_multipower: {name: 'Press de banca en multipower', pattern: 'hpush', equip: ['maquinas'], avoid: [], main: true, inc: 2.5, noGen: true},
+    press_pecho_polea: {name: 'Press de pecho en polea', pattern: 'hpush', equip: ['poleas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    aperturas_mancuernas: {name: 'Aperturas con mancuernas', pattern: 'hpush', equip: ['mancuernas', 'banco'], avoid: ['hombro'], main: false, inc: 1, noGen: true},
+    aperturas_inclinadas: {name: 'Aperturas inclinadas con mancuernas', pattern: 'hpush', equip: ['mancuernas', 'banco'], avoid: ['hombro'], main: false, inc: 1, noGen: true},
+    cruce_poleas: {name: 'Cruce de poleas', pattern: 'hpush', equip: ['poleas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    cruce_poleas_bajo: {name: 'Cruce de poleas de abajo arriba', pattern: 'hpush', equip: ['poleas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    contractor_pecho: {name: 'Contractor de pecho (pec deck)', pattern: 'hpush', equip: ['maquinas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    flexiones_pies_elevados: {name: 'Flexiones con pies elevados', pattern: 'hpush', equip: ['banco'], avoid: ['muneca'], main: false, inc: 0, bodyweight: true, noGen: true},
+    flexiones_cerradas: {name: 'Flexiones cerradas', pattern: 'hpush', equip: [], avoid: ['muneca'], main: false, inc: 0, bodyweight: true, noGen: true},
+    fondos_paralelas: {name: 'Fondos en paralelas', pattern: 'hpush', equip: ['dominadas'], avoid: ['hombro'], main: true, inc: 0, bodyweight: true, noGen: true},
+    peso_muerto: {name: 'Peso muerto', pattern: 'hinge', equip: ['barra'], avoid: ['lumbar'], main: true, inc: 2.5, noGen: true},
+    peso_muerto_sumo: {name: 'Peso muerto sumo', pattern: 'hinge', equip: ['barra'], avoid: ['lumbar'], main: true, inc: 2.5, noGen: true},
+    remo_t: {name: 'Remo en T', pattern: 'hpull', equip: ['barra'], avoid: ['lumbar'], main: true, inc: 2.5, noGen: true},
+    remo_mancuernas_inclinado: {name: 'Remo con mancuernas en banco inclinado', pattern: 'hpull', equip: ['mancuernas', 'banco'], avoid: [], main: true, inc: 2, noGen: true},
+    remo_maquina: {name: 'Remo en máquina', pattern: 'hpull', equip: ['maquinas'], avoid: [], main: true, inc: 2.5, noGen: true},
+    remo_polea_unilateral: {name: 'Remo unilateral en polea', pattern: 'hpull', equip: ['poleas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    dominadas_supinas: {name: 'Dominadas supinas', pattern: 'vpull', equip: ['dominadas'], avoid: ['codo'], main: true, inc: 0, bodyweight: true, noGen: true},
+    jalon_cerrado: {name: 'Jalón con agarre estrecho', pattern: 'vpull', equip: ['poleas'], avoid: [], main: true, inc: 2.5, noGen: true},
+    jalon_triangulo: {name: 'Jalón con triángulo', pattern: 'vpull', equip: ['poleas'], avoid: [], main: true, inc: 2.5, noGen: true},
+    jalon_unilateral: {name: 'Jalón a una mano', pattern: 'vpull', equip: ['poleas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    pullover_polea: {name: 'Pullover en polea con brazos rectos', pattern: 'vpull', equip: ['poleas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    encogimientos_barra: {name: 'Encogimientos con barra', pattern: 'hpull', equip: ['barra'], avoid: [], main: false, inc: 2.5, noGen: true},
+    encogimientos_mancuernas: {name: 'Encogimientos con mancuernas', pattern: 'hpull', equip: ['mancuernas'], avoid: [], main: false, inc: 2, noGen: true},
+    hiperextensiones: {name: 'Hiperextensiones', pattern: 'hinge', equip: ['maquinas'], avoid: [], main: false, inc: 0, bodyweight: true, noGen: true},
+    buenos_dias: {name: 'Buenos días con barra', pattern: 'hinge', equip: ['barra'], avoid: ['lumbar'], main: false, inc: 2.5, noGen: true},
+    press_arnold: {name: 'Press Arnold', pattern: 'vpush', equip: ['mancuernas'], avoid: ['hombro'], main: true, inc: 2, noGen: true},
+    press_hombro_maquina: {name: 'Press de hombro en máquina', pattern: 'vpush', equip: ['maquinas'], avoid: [], main: true, inc: 2.5, noGen: true},
+    press_militar_sentado: {name: 'Press militar sentado', pattern: 'vpush', equip: ['barra', 'banco'], avoid: ['hombro'], main: true, inc: 2.5, noGen: true},
+    elevaciones_frontales: {name: 'Elevaciones frontales', pattern: 'vpush', equip: ['mancuernas'], avoid: [], main: false, inc: 1, noGen: true},
+    elevacion_lateral_polea: {name: 'Elevación lateral en polea', pattern: 'vpush', equip: ['poleas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    pajaros: {name: 'Pájaros (deltoide posterior)', pattern: 'hpull', equip: ['mancuernas'], avoid: [], main: false, inc: 1, noGen: true},
+    face_pull: {name: 'Face pull', pattern: 'hpull', equip: ['poleas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    contractor_inverso: {name: 'Contractor inverso (deltoide posterior)', pattern: 'hpull', equip: ['maquinas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    remo_menton: {name: 'Remo al mentón', pattern: 'vpush', equip: ['barra'], avoid: ['hombro'], main: false, inc: 2.5, noGen: true},
+    curl_barra: {name: 'Curl de bíceps con barra', pattern: 'biceps', equip: ['barra'], avoid: ['codo'], main: false, inc: 2.5, noGen: true},
+    curl_martillo: {name: 'Curl martillo', pattern: 'biceps', equip: ['mancuernas'], avoid: [], main: false, inc: 1, noGen: true},
+    curl_inclinado: {name: 'Curl inclinado con mancuernas', pattern: 'biceps', equip: ['mancuernas', 'banco'], avoid: [], main: false, inc: 1, noGen: true},
+    curl_concentrado: {name: 'Curl concentrado', pattern: 'biceps', equip: ['mancuernas', 'banco'], avoid: [], main: false, inc: 1, noGen: true},
+    curl_scott: {name: 'Curl en banco Scott', pattern: 'biceps', equip: ['barra', 'banco'], avoid: ['codo'], main: false, inc: 2.5, noGen: true},
+    curl_maquina: {name: 'Curl de bíceps en máquina', pattern: 'biceps', equip: ['maquinas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    curl_zottman: {name: 'Curl Zottman', pattern: 'biceps', equip: ['mancuernas'], avoid: [], main: false, inc: 1, noGen: true},
+    curl_cuerda: {name: 'Curl martillo en polea con cuerda', pattern: 'biceps', equip: ['poleas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    press_frances: {name: 'Press francés', pattern: 'triceps', equip: ['barra', 'banco'], avoid: ['codo'], main: false, inc: 2.5, noGen: true},
+    triceps_cuerda: {name: 'Extensión de tríceps con cuerda', pattern: 'triceps', equip: ['poleas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    triceps_polea_alta: {name: 'Extensión de tríceps sobre la cabeza en polea', pattern: 'triceps', equip: ['poleas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    patada_triceps: {name: 'Patada de tríceps', pattern: 'triceps', equip: ['mancuernas'], avoid: [], main: false, inc: 1, noGen: true},
+    press_cerrado: {name: 'Press de banca con agarre cerrado', pattern: 'triceps', equip: ['barra', 'banco'], avoid: ['muneca'], main: false, inc: 2.5, noGen: true},
+    fondos_maquina: {name: 'Fondos en máquina', pattern: 'triceps', equip: ['maquinas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    triceps_maquina: {name: 'Extensión de tríceps en máquina', pattern: 'triceps', equip: ['maquinas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    sentadilla_frontal: {name: 'Sentadilla frontal', pattern: 'squat', equip: ['barra'], avoid: ['rodilla', 'muneca'], main: true, inc: 2.5, noGen: true},
+    sentadilla_hack: {name: 'Sentadilla hack', pattern: 'squat', equip: ['maquinas'], avoid: ['rodilla'], main: true, inc: 5, noGen: true},
+    sentadilla_multipower: {name: 'Sentadilla en multipower', pattern: 'squat', equip: ['maquinas'], avoid: ['rodilla'], main: true, inc: 2.5, noGen: true},
+    sentadilla_mancuernas: {name: 'Sentadilla con mancuernas', pattern: 'squat', equip: ['mancuernas'], avoid: [], main: true, inc: 2, noGen: true},
+    sentadilla_sumo: {name: 'Sentadilla sumo con mancuerna', pattern: 'squat', equip: ['mancuernas'], avoid: [], main: false, inc: 2, noGen: true},
+    zancadas_barra: {name: 'Zancadas con barra', pattern: 'lunge', equip: ['barra'], avoid: ['rodilla'], main: false, inc: 2.5, noGen: true},
+    zancadas_atras: {name: 'Zancadas hacia atrás', pattern: 'lunge', equip: ['mancuernas'], avoid: [], main: false, inc: 2, noGen: true},
+    zancadas_caminando: {name: 'Zancadas caminando', pattern: 'lunge', equip: ['barra'], avoid: ['rodilla'], main: false, inc: 2.5, noGen: true},
+    curl_femoral_sentado: {name: 'Curl femoral sentado', pattern: 'hinge', equip: ['maquinas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    curl_femoral_pie: {name: 'Curl femoral de pie', pattern: 'hinge', equip: ['maquinas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    peso_muerto_piernas_rigidas: {name: 'Peso muerto con piernas rígidas', pattern: 'hinge', equip: ['barra'], avoid: ['lumbar'], main: true, inc: 2.5, noGen: true},
+    puente_gluteo_barra: {name: 'Puente de glúteo con barra', pattern: 'hinge', equip: ['barra'], avoid: [], main: true, inc: 5, noGen: true},
+    puente_gluteo_unilateral: {name: 'Puente de glúteo a una pierna', pattern: 'hinge', equip: [], avoid: [], main: false, inc: 0, bodyweight: true, noGen: true},
+    patada_gluteo_polea: {name: 'Patada de glúteo en polea', pattern: 'hinge', equip: ['poleas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    pull_through: {name: 'Pull through en polea', pattern: 'hinge', equip: ['poleas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    abductores: {name: 'Abductores en máquina', pattern: 'hinge', equip: ['maquinas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    aductores: {name: 'Aductores en máquina', pattern: 'lunge', equip: ['maquinas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    gemelos_prensa: {name: 'Gemelos en prensa', pattern: 'calves', equip: ['maquinas'], avoid: [], main: false, inc: 5, noGen: true},
+    gemelos_sentado: {name: 'Gemelos sentado en máquina', pattern: 'calves', equip: ['maquinas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    gemelos_maquina: {name: 'Gemelos de pie en máquina', pattern: 'calves', equip: ['maquinas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    crunch: {name: 'Crunch abdominal', pattern: 'core', equip: [], avoid: [], main: false, inc: 0, bodyweight: true, noGen: true},
+    crunch_polea: {name: 'Crunch en polea', pattern: 'core', equip: ['poleas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    crunch_maquina: {name: 'Crunch en máquina', pattern: 'core', equip: ['maquinas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    crunch_inverso: {name: 'Crunch inverso', pattern: 'core', equip: [], avoid: [], main: false, inc: 0, bodyweight: true, noGen: true},
+    elevacion_piernas_colgado: {name: 'Elevación de piernas colgado', pattern: 'core', equip: ['dominadas'], avoid: [], main: false, inc: 0, bodyweight: true, noGen: true},
+    elevacion_piernas_banco: {name: 'Elevación de piernas en banco', pattern: 'core', equip: ['banco'], avoid: [], main: false, inc: 0, bodyweight: true, noGen: true},
+    plancha_lateral: {name: 'Plancha lateral', pattern: 'core', equip: [], avoid: [], main: false, inc: 0, bodyweight: true, unit: 's', noGen: true},
+    giros_rusos: {name: 'Giros rusos', pattern: 'core', equip: [], avoid: [], main: false, inc: 0, bodyweight: true, noGen: true},
+    lenador_polea: {name: 'Leñador en polea', pattern: 'core', equip: ['poleas'], avoid: [], main: false, inc: 2.5, noGen: true},
+    rueda_abdominal: {name: 'Rollout con barra', pattern: 'core', equip: ['barra'], avoid: ['lumbar'], main: false, inc: 0, bodyweight: true, noGen: true},
+    abdominales_bicicleta: {name: 'Abdominales bicicleta', pattern: 'core', equip: [], avoid: [], main: false, inc: 0, bodyweight: true, noGen: true},
+    escaladores: {name: 'Escaladores', pattern: 'core', equip: [], avoid: ['muneca'], main: false, inc: 0, bodyweight: true, noGen: true},
+    swing_kettlebell: {name: 'Swing con kettlebell', pattern: 'hinge', equip: ['kettlebell'], avoid: ['lumbar'], main: false, inc: 4, noGen: true},
   };
+
+  const MEDIA_IDS = new Set(Object.keys(EXERCISES));
 
   const PATTERN_LABEL = {
     squat: 'sentadilla', hinge: 'bisagra de cadera', hpush: 'empuje horizontal', vpush: 'empuje vertical',
@@ -251,13 +341,16 @@
     if (ex.avoid.some(i => (profile.injuries || []).includes(i))) return false;
     return true;
   }
-  function candidates(pattern, profile) {
-    return Object.keys(EXERCISES).filter(id => EXERCISES[id].pattern === pattern && available(id, profile));
+  /** Ejercicios del patrón disponibles. El generador de planes usa solo el catálogo base (all = false). */
+  function candidates(pattern, profile, all) {
+    return Object.keys(EXERCISES).filter(id => EXERCISES[id].pattern === pattern && (all || !EXERCISES[id].noGen) && available(id, profile));
   }
   function alternatives(exId, profile) {
     const p = EXERCISES[exId].pattern;
-    return candidates(p, profile).filter(id => id !== exId);
+    return candidates(p, profile, true).filter(id => id !== exId);
   }
+  /** Los ejercicios del catálogo tienen dos fotos (posición inicial y final) en img/ex/<id>-0.jpg y -1.jpg. */
+  function hasMedia(exId) { return !!(EXERCISES[exId] && !EXERCISES[exId].custom && MEDIA_IDS.has(exId)); }
   function exercisesPerSession(minutes) {
     if (minutes <= 30) return 3; if (minutes <= 45) return 4; if (minutes <= 60) return 5; if (minutes <= 75) return 6; return 7;
   }
@@ -642,7 +735,7 @@
   const api = {
     GOALS, LEVELS, EQUIPMENT, INJURIES, WEEKDAYS, WEEKDAY_NAMES, EXERCISES, PATTERN_LABEL, SPLITS, PHASES, DAY_TEMPLATES,
     uid, startOfDay, startOfWeek, weekdayIndex, sameDay, dayKey, fmtKg, hash, roundTo,
-    e1rm, exerciseSummary, exerciseHistory, personalRecords, detectPRs, prTimeline, prTimelineSlow, sessionVolume, sessionSetCount, sortSessions, exName,
+    e1rm, exerciseSummary, exerciseHistory, personalRecords, detectPRs, prTimeline, prTimelineSlow, hasMedia, sessionVolume, sessionSetCount, sortSessions, exName,
     validateProfile, generatePlanLocal, validatePlan, alternatives, candidates, available,
     cycleWeek, recoveryScore, latestCheckin, loadSuggestion, isStalled, weeklyGuide,
     motivation, weekStreak, weeklyStats, buildPlanRequest,

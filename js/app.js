@@ -439,14 +439,35 @@
     const gear = ex.custom ? 'Ejercicio propio' : (ex.equip || []).length ? ex.equip.map(e => C.EQUIPMENT[e]).join(' + ') : 'Peso corporal';
     return { prim, sub: [prim.map(k => AN.MUSCLES[k]).join(', '), gear].filter(Boolean).join(' · ') };
   }
-  const avatar = id => '<span class="ex-avatar" aria-hidden="true">' + esc(C.exName(id).charAt(0).toUpperCase()) + '</span>';
+  // Fotos del ejercicio (posición inicial y final). En la versión de un solo archivo vienen incrustadas en FORJA_MEDIA.
+  const mediaSrc = (id, n) => (window.FORJA_MEDIA && window.FORJA_MEDIA[id + '-' + n]) || 'img/ex/' + id + '-' + n + '.jpg';
+  const avatar = id => C.hasMedia(id)
+    ? '<span class="ex-avatar ex-thumb" aria-hidden="true"><img src="' + mediaSrc(id, 0) + '" alt="" loading="lazy" decoding="async"></span>'
+    : '<span class="ex-avatar" aria-hidden="true">' + esc(C.exName(id).charAt(0).toUpperCase()) + '</span>';
+  /** Miniatura que abre la demostración animada (si el ejercicio tiene fotos). */
+  const demoBtn = id => C.hasMedia(id) ? '<button class="demo-btn" data-a="exDemo" data-v="' + id + '" aria-label="Ver cómo se hace ' + esc(C.exName(id)) + '">' + avatar(id) + '<span class="demo-play" aria-hidden="true">▶</span></button>' : avatar(id);
+  /** Las dos fotos alternándose: un clip muy corto de la posición inicial a la final. */
+  const exAnim = (id, cls) => '<div class="ex-anim' + (cls ? ' ' + cls : '') + '" role="img" aria-label="' + esc(C.exName(id)) + ': posición inicial y final"><img src="' + mediaSrc(id, 0) + '" alt=""><img src="' + mediaSrc(id, 1) + '" alt=""></div>';
+  function openDemo(id) {
+    let root = document.getElementById('demo-root');
+    if (!root) { root = document.createElement('div'); root.id = 'demo-root'; document.body.appendChild(root); }
+    const ex = C.EXERCISES[id], info = exInfo(id), ok = C.available(id, S.profile);
+    root.innerHTML = '<div class="backdrop demo-bd" data-a="demoClose"></div><div class="demo-card" role="dialog" aria-modal="true" aria-label="' + esc(C.exName(id)) + '">' +
+      exAnim(id, 'big') + '<div class="demo-body"><div class="row between" style="align-items:flex-start"><div class="grow"><div class="demo-title">' + esc(C.exName(id)) + '</div><div class="small muted">' + esc(info.sub) + '</div></div>' +
+      '<button class="icon-btn" data-a="demoClose" aria-label="Cerrar">✕</button></div>' +
+      (ok ? '' : '<div class="small" style="color:var(--warn);margin-top:6px">No encaja con tu material o tus lesiones.</div>') +
+      ((ex.avoid || []).length ? '<div class="xs muted mt8">Con molestias en ' + ex.avoid.map(k => C.INJURIES[k].toLowerCase()).join(', ') + ', mejor elige una alternativa o consulta a un profesional.</div>' : '') +
+      '<div class="xs muted mt8">Posición inicial y final. Movimiento controlado, sin dolor.</div></div></div>';
+    document.body.style.overflow = 'hidden';
+  }
+  function closeDemo() { const r = document.getElementById('demo-root'); if (r) r.innerHTML = ''; if (!ui.sheet) document.body.style.overflow = ''; }
   function miniStep(i, k, val, label) {
     return '<span class="mini-step" role="group" aria-label="' + label + '"><button data-a="edStep" data-i="' + i + '" data-k="' + k + '" data-d="-1" aria-label="Menos ' + label + '">−</button><span class="v">' + val + '</span>' +
       '<button data-a="edStep" data-i="' + i + '" data-k="' + k + '" data-d="1" aria-label="Más ' + label + '">+</button></span>';
   }
   function edCard(e, i) {
     const name = C.exName(e.exId), secs = unitOf(e.exId) === 's', target = e.repsMin + (e.repsMax !== e.repsMin ? '–' + e.repsMax : '') + (secs ? ' s' : ' reps');
-    return '<section class="rt-card" aria-label="' + esc(name) + '"><div class="rt-head">' + avatar(e.exId) +
+    return '<section class="rt-card" aria-label="' + esc(name) + '"><div class="rt-head">' + demoBtn(e.exId) +
       '<div class="grow"><div class="rt-name">' + esc(name) + '</div><div class="xs muted">' + esc(exInfo(e.exId).sub) + '</div></div>' +
       '<button class="icon-btn" data-a="edExMenu" data-i="' + i + '" aria-label="Opciones de ' + esc(name) + '">' + I.more + '</button></div>' +
       '<div class="rt-opt"><span class="rt-l">Descanso</span>' + miniStep(i, 'rest', mmss(e.rest), 'descanso') + '</div>' +
@@ -538,7 +559,7 @@
     if (a.showMsg) h += '<div class="motivation mt12"><div class="row" style="align-items:flex-start"><span class="grow">' + esc(a.motivation) + '</span><button class="icon-btn" style="margin:-10px -10px 0 0;color:var(--text-2)" data-a="hideMsg" aria-label="Cerrar mensaje">✕</button></div></div>';
     h += a.exercises.map((ex, ei) => {
       const t = ex.target, u = unitOf(ex.exId);
-      return '<section class="ex-card" aria-label="' + esc(C.exName(ex.exId)) + '"><div class="ex-head"><div class="grow"><div class="ex-name">' + esc(C.exName(ex.exId)) + '</div>' +
+      return '<section class="ex-card" aria-label="' + esc(C.exName(ex.exId)) + '"><div class="ex-head">' + demoBtn(ex.exId) + '<div class="grow"><div class="ex-name">' + esc(C.exName(ex.exId)) + '</div>' +
         '<div class="ex-meta">' + t.repsMin + '–' + t.repsMax + ' ' + u + ' · ' + t.rir + ' en reserva · descanso ' + mmss(t.rest) + '</div>' + (ex.sug ? '<div class="sug">' + esc(ex.sug) + '</div>' : '') + '</div>' +
         '<button class="icon-btn" data-a="exMenu" data-e="' + ei + '" aria-label="Opciones del ejercicio">' + I.more + '</button></div>' +
         '<div class="set-grid head"><span>Serie</span><span>Anterior</span><span>Kg</span><span>' + (u === 's' ? 'Seg' : 'Reps') + '</span><span class="sr-only">Hecha</span></div>' +
@@ -698,6 +719,7 @@
     const id = p.id, name = C.exName(id);
     const hst = C.exerciseHistory(S.sessions, id);
     let h = navbar(name) + '<div class="screen"><h1 class="large-title mt12" style="font-size:30px">' + esc(name) + '</h1>';
+    if (C.hasMedia(id)) h += exAnim(id, 'page') + '<p class="small muted" style="margin:6px 4px 0">' + esc(exInfo(id).sub) + '</p>';
     if (!hst.length) return h + empty(I.dumbbell, 'Sin registros', 'Cuando hagas este ejercicio verás aquí su evolución, tus récords y el historial de series.') + '</div>';
     const bw = hst.every(x => !x.maxKg);
     const metrics = bw ? [['reps', 'Reps máx.']] : [['e1rm', '1RM est.'], ['kg', 'Peso máx.'], ['vol', 'Volumen']];
@@ -1192,10 +1214,10 @@
     const row = id => {
       const ex = C.EXERCISES[id], info = exInfo(id), ok = C.available(id, S.profile);
       const gear = ex.custom ? 'propio' : ex.equip.length ? ex.equip.join(' ') : 'ninguno';
-      return '<button class="pick-row" data-a="pickToggle" data-v="' + id + '" data-name="' + esc(normTxt(C.exName(id))) + '" data-m="' + info.prim.join(' ') + '" data-e="' + gear + '"' + (replace ? '' : ' aria-pressed="' + p.sel.includes(id) + '"') + '>' +
-        avatar(id) + '<span class="grow"><span class="title">' + esc(C.exName(id)) + '</span><span class="sub">' + esc(info.sub) + (inTarget.has(id) ? ' · <b>ya añadido</b>' : '') + '</span>' +
+      return '<div class="pick-row' + (p.sel.includes(id) ? ' sel' : '') + '" data-v="' + id + '" data-name="' + esc(normTxt(C.exName(id))) + '" data-m="' + info.prim.join(' ') + '" data-e="' + gear + '">' + demoBtn(id) +
+        '<button class="pick-main" data-a="pickToggle" data-v="' + id + '"' + (replace ? '' : ' aria-pressed="' + p.sel.includes(id) + '"') + '><span class="grow"><span class="title">' + esc(C.exName(id)) + '</span><span class="sub">' + esc(info.sub) + (inTarget.has(id) ? ' · <b>ya añadido</b>' : '') + '</span>' +
         (ok ? '' : '<span class="sub warn-t">No encaja con tu material o tus lesiones</span>') + '</span>' +
-        (replace ? '<span class="chev">›</span>' : '<span class="pick-check" aria-hidden="true">' + I.check + '</span>') + '</button>';
+        (replace ? '<span class="chev">›</span>' : '<span class="pick-check" aria-hidden="true">' + I.check + '</span>') + '</button></div>';
     };
     const opts = (map, val, all) => '<option value="">' + all + '</option>' + Object.keys(map).map(k => '<option value="' + k + '"' + (val === k ? ' selected' : '') + '>' + esc(map[k]) + '</option>').join('');
     return '<div class="pick-head"><div class="navbar"><button class="nav-btn" data-a="closeSheet">Cancelar</button><div class="nav-title">' + (replace ? 'Reemplazar ejercicio' : 'Añadir ejercicios') + '</div><button class="nav-btn strong" data-a="pickCreate">Crear</button></div>' +
@@ -1302,11 +1324,13 @@
     edMenuMove: el => { closeSheet(); A.edMove(el); },
     edMenuRemove: el => { closeSheet(); A.edRemove(el); },
     edSetDel: el => A.edStep({ dataset: { i: el.dataset.i, k: 'sets', d: -1 } }),
+    exDemo: el => openDemo(el.dataset.v),
+    demoClose: () => closeDemo(),
     pickToggle: el => {
       const p = ui.pick, id = el.dataset.v;
       if (p.mode === 'replace') return pickReplace(id);
       const i = p.sel.indexOf(id); if (i >= 0) p.sel.splice(i, 1); else p.sel.push(id);
-      document.querySelectorAll('.sheet .pick-row[data-v="' + id + '"]').forEach(b => b.setAttribute('aria-pressed', String(i < 0)));
+      document.querySelectorAll('.sheet .pick-row[data-v="' + id + '"]').forEach(r => { r.classList.toggle('sel', i < 0); r.querySelector('.pick-main').setAttribute('aria-pressed', String(i < 0)); });
       updatePickBar();
     },
     pickAdd: () => { const p = ui.pick; if (!p || !p.sel.length) return; ui.pick = null; closeSheet(); addExercisesTo(p.target, p.sel.slice()); },
@@ -1686,6 +1710,7 @@
       else { el.blur(); if (!S.active.exercises[+ei].sets[+si].done) tick(+ei, +si); }
       e.preventDefault();
     }
+    if (e.key === 'Escape' && document.querySelector('#demo-root .demo-card')) { closeDemo(); return; }
     if (e.key === 'Escape' && ui.sheet) closeSheet();
   });
 

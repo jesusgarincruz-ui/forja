@@ -23,6 +23,7 @@
   const EXERCISE_MUSCLES = {
     elevaciones_laterales: { hombros: 1 }, extension_cuadriceps: { cuadriceps: 1 }, curl_femoral: { gluteos: 1 },
     pullover_mancuerna: { espalda: 1, pecho: 0.5 }, fondos_banco: { triceps: 1, pecho: 0.5 },
+    aperturas_mancuernas: {pecho:  1, hombros:  0.5}, aperturas_inclinadas: {pecho:  1, hombros:  0.5}, cruce_poleas: {pecho:  1}, cruce_poleas_bajo: {pecho:  1, hombros:  0.5}, contractor_pecho: {pecho:  1}, flexiones_cerradas: {triceps:  1, pecho:  0.5}, fondos_paralelas: {triceps:  1, pecho:  0.5, hombros:  0.5}, peso_muerto: {gluteos:  1, espalda:  0.5, cuadriceps:  0.5}, peso_muerto_sumo: {gluteos:  1, cuadriceps:  0.5, espalda:  0.5}, dominadas_supinas: {espalda:  1, biceps:  0.5}, pullover_polea: {espalda:  1}, encogimientos_barra: {espalda:  1}, encogimientos_mancuernas: {espalda:  1}, hiperextensiones: {gluteos:  1, espalda:  0.5}, elevaciones_frontales: {hombros:  1}, elevacion_lateral_polea: {hombros:  1}, pajaros: {hombros:  1}, face_pull: {hombros:  1, espalda:  0.5}, contractor_inverso: {hombros:  1}, remo_menton: {hombros:  1, espalda:  0.5}, press_cerrado: {triceps:  1, pecho:  0.5}, fondos_maquina: {triceps:  1, pecho:  0.5}, sentadilla_sumo: {cuadriceps:  1, gluteos:  1}, curl_femoral_sentado: {gluteos:  1}, curl_femoral_pie: {gluteos:  1}, patada_gluteo_polea: {gluteos:  1}, abductores: {gluteos:  1}, aductores: {},
   };
   // Series semanales por grupo muscular: rangos generales orientativos según el objetivo, no una prescripción individual.
   const WEEKLY_SETS_GUIDE = {
