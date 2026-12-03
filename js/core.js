@@ -9,7 +9,9 @@
   const GOALS = {
     fuerza: { label: 'Ganar fuerza', reps: [4, 6], sets: 4, rest: 180, restAcc: 120, rir: 2 },
     hipertrofia: { label: 'Ganar músculo', reps: [8, 12], sets: 3, rest: 120, restAcc: 90, rir: 2 },
-    salud: { label: 'Salud y forma', reps: [10, 15], sets: 3, rest: 90, restAcc: 60, rir: 3 },
+    grasa: { label: 'Perder grasa', reps: [8, 12], sets: 3, rest: 90, restAcc: 60, rir: 2 },
+    mantenimiento: { label: 'Mantenimiento', reps: [6, 12], sets: 2, rest: 120, restAcc: 90, rir: 3 },
+    salud: { label: 'Mejorar condición física', reps: [10, 15], sets: 3, rest: 90, restAcc: 60, rir: 3 },
     resistencia: { label: 'Resistencia muscular', reps: [15, 20], sets: 2, rest: 60, restAcc: 45, rir: 3 },
   };
   const LEVELS = {
@@ -285,7 +287,9 @@
     return {
       fuerza: 'Para fuerza se trabaja en rangos bajos de repeticiones (4–6) con descansos largos, priorizando los ejercicios básicos.',
       hipertrofia: 'Para ganar músculo, el rango de 8–12 repeticiones cerca del fallo y un volumen moderado-alto son lo más eficiente.',
-      salud: 'Para salud y forma, series de 10–15 repeticiones lejos del fallo dan un estímulo completo con poca fatiga.',
+      grasa: 'Para perder grasa conviene mantener cargas exigentes (8–12 repeticiones) para conservar el músculo; la pérdida de grasa la marca sobre todo la alimentación.',
+      mantenimiento: 'Para mantener, basta con menos series por músculo (unas 2 por ejercicio) si se conserva la intensidad.',
+      salud: 'Para mejorar la condición física, series de 10–15 repeticiones lejos del fallo dan un estímulo completo con poca fatiga.',
       resistencia: 'Para resistencia muscular se usan series largas (15–20) con descansos cortos.',
     }[goal];
   }

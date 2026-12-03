@@ -40,7 +40,7 @@
 
   // ---------- Estado ----------
   function emptyState() {
-    return { version: 1, onboarded: false, demo: false, profile: null, plan: null, sessions: [], checkins: [], custom: [], customExercises: {}, settings: { service: 'demo', endpoint: '' }, active: null };
+    return { version: 1, onboarded: false, demo: false, profile: null, plan: null, sessions: [], checkins: [], custom: [], customExercises: {}, sync: { sent: {}, deleted: [] }, settings: { service: 'demo', endpoint: '' }, active: null };
   }
   function load() {
     try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.version === 1) return hydrate(s); } catch (e) { /* datos corruptos: se empieza de cero */ }
@@ -49,13 +49,59 @@
   /** Completa campos de versiones anteriores y registra los ejercicios propios en el catálogo. */
   function hydrate(s) {
     s.custom = s.custom || []; s.customExercises = s.customExercises || {};
+    s.sync = s.sync || { sent: {}, deleted: [] }; s.sync.sent = s.sync.sent || {}; s.sync.deleted = s.sync.deleted || [];
+    if (s.profile) normProfile(s.profile);
     C.registerCustomExercises(s.customExercises);
     return s;
   }
+  /** Campos del perfil de entrenamiento ampliado (AI Coach); se completan en perfiles antiguos. */
+  function normProfile(p) {
+    if (!Array.isArray(p.priorityMuscles)) p.priorityMuscles = [];
+    if (!Array.isArray(p.preferences)) p.preferences = [];
+    if (p.age == null) p.age = '';
+    if (p.heightCm == null) p.heightCm = '';
+    if (p.shareLimitationsWithAI == null) p.shareLimitationsWithAI = false;
+    return p;
+  }
   let S = load();
-  function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(S)); }
-    catch (e) { toast('No se pudo guardar en este dispositivo. Revisa el espacio disponible o el modo privado.', 'error'); }
+  function saveLocal() {
+    try { localStorage.setItem(KEY, JSON.stringify(S)); return true; }
+    catch (e) { toast('No se pudo guardar en este dispositivo. Revisa el espacio disponible o el modo privado.', 'error'); return false; }
+  }
+  function save() { if (saveLocal()) scheduleSync(); }
+
+  // ---------- Cuenta y sincronización (opcional) ----------
+  const Cloud = window.Cloud;
+  let syncTimer = null;
+  const canSync = () => Cloud && Cloud.signedIn && Cloud.user && !S.demo && S.onboarded;
+  function scheduleSync() {
+    if (!canSync()) return;
+    clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(false), 1500);
+  }
+  /** Sincroniza con la nube. La primera vez en este dispositivo trae y une los datos de la cuenta. */
+  async function syncNow(manual) {
+    if (!Cloud || !Cloud.signedIn || S.demo) return;
+    if (ui.sync && ui.sync.busy) return;
+    ui.sync = { busy: true }; if (manual) rerender();
+    try {
+      if (!Cloud.user) await Cloud.loadUser();
+      if (S.sync.userId && S.sync.userId !== Cloud.user.id) {
+        const replace = await confirmDialog('Datos de otra cuenta', 'Este dispositivo tiene entrenamientos de otra cuenta. ¿Quieres sustituirlos por los de ' + Cloud.user.email + '?', 'Sustituir', true);
+        if (!replace) { await Cloud.signOut(); ui.sync = null; render(); return; }
+        S = hydrate(emptyState());
+      }
+      let added = 0;
+      if (!S.sync.pulled) { added = (await Cloud.pullAndMerge(S)).added; S.sync.pulled = true; S.sync.userId = Cloud.user.id; }
+      if (S.onboarded) await Cloud.push(S);
+      S.sync.lastAt = Date.now(); saveLocal();
+      ui.sync = { at: S.sync.lastAt };
+      if (added) { hydrate(S); render(); toast(added + (added === 1 ? ' entrenamiento recuperado' : ' entrenamientos recuperados') + ' de tu cuenta', 'success'); }
+      else if (manual) toast('Sincronizado', 'success');
+    } catch (e) {
+      ui.sync = { error: e.message, code: e.code };
+      if (manual || e.code === 'session') toast(e.message, 'error');
+    }
+    rerender();
   }
 
   const ui = {
@@ -65,7 +111,7 @@
     profileDraft: null, adj: null, checkin: null, serviceTest: null, busy: false, ed: null, addTarget: 'workout',
   };
   function defaultDraft() {
-    return { name: '', goal: null, level: null, days: [0, 2, 4], minutes: 60, equipment: ['barra', 'mancuernas', 'maquinas', 'poleas', 'banco', 'dominadas'], injuries: [], injuryNotes: '', bodyweight: '' };
+    return { name: '', goal: null, level: null, days: [0, 2, 4], minutes: 60, equipment: ['barra', 'mancuernas', 'maquinas', 'poleas', 'banco', 'dominadas'], injuries: [], injuryNotes: '', bodyweight: '', age: '', heightCm: '', priorityMuscles: [], preferences: [], shareLimitationsWithAI: false };
   }
   const guide = () => C.weeklyGuide(S, new Date());
 
@@ -91,7 +137,10 @@
   const confirmDialog = (title, msg, okText, destructive) => alertDialog(title, msg, [{ text: 'Cancelar', value: false, style: 'cancel' }, { text: okText, value: true, style: destructive ? 'destructive' : 'default' }]);
 
   function openSheet(renderFn, opts) { ui.sheet = { render: renderFn, full: opts && opts.full }; renderSheet(true); }
-  function closeSheet() { ui.sheet = null; $('#overlay-root').innerHTML = ''; document.body.style.overflow = ''; }
+  function closeSheet() {
+    if (ui.returnTo) { const r = ui.returnTo; ui.returnTo = null; ui.sheet = { render: r, full: true }; renderSheet(true); return; }
+    ui.sheet = null; $('#overlay-root').innerHTML = ''; document.body.style.overflow = '';
+  }
   function renderSheet(fresh) {
     const root = $('#overlay-root');
     if (!ui.sheet) { root.innerHTML = ''; document.body.style.overflow = ''; return; }
@@ -137,6 +186,10 @@
   }
 
   // ---------- Campos de perfil compartidos (onboarding, perfil, ajustar plan) ----------
+  function fChips(d, k, map, p) {
+    return '<div class="chips">' + Object.keys(map).map(v =>
+      '<button class="chip" data-a="toggleF" data-d="' + d + '" data-k="' + k + '" data-v="' + v + '" aria-pressed="' + (p[k] || []).includes(v) + '">' + esc(map[v]) + '</button>').join('') + '</div>';
+  }
   function draftOf(d) { return d === 'onb' ? ui.onb.draft : d === 'prof' ? ui.profileDraft : d === 'ed' ? ui.ed.draft : ui.adj.draft; }
   function fGoal(d, p) {
     return '<div class="list" role="radiogroup" aria-label="Objetivo">' + Object.keys(C.GOALS).map(k => {
@@ -764,13 +817,21 @@
     const p = ui.profileDraft || (ui.profileDraft = clone(S.profile));
     const dirty = JSON.stringify(p) !== JSON.stringify(S.profile);
     let h = '<div class="screen"><h1 class="large-title" style="margin-top:12px">Perfil</h1>';
+    h += accountSection();
     h += '<div class="group-label">Datos</div><div class="list"><label class="list-item"><span class="title" style="width:110px">Nombre</span><input class="field grow" style="padding:0;min-height:0;text-align:right" data-bind="prof.name" value="' + esc(p.name) + '" placeholder="Opcional" autocomplete="given-name"></label>' +
-      '<label class="list-item"><span class="title" style="width:110px">Peso corporal</span><input class="field grow" style="padding:0;min-height:0;text-align:right" inputmode="decimal" data-bind="prof.bodyweight" value="' + esc(p.bodyweight) + '" placeholder="kg (opcional)"></label></div>';
+      '<label class="list-item"><span class="title" style="width:110px">Edad</span><input class="field grow" style="padding:0;min-height:0;text-align:right" inputmode="numeric" data-bind="prof.age" value="' + esc(p.age) + '" placeholder="años (opcional)"></label>' +
+      '<label class="list-item"><span class="title" style="width:110px">Altura</span><input class="field grow" style="padding:0;min-height:0;text-align:right" inputmode="numeric" data-bind="prof.heightCm" value="' + esc(p.heightCm) + '" placeholder="cm (opcional)"></label>' +
+      '<label class="list-item"><span class="title" style="width:110px">Peso corporal</span><input class="field grow" style="padding:0;min-height:0;text-align:right" inputmode="decimal" data-bind="prof.bodyweight" value="' + esc(p.bodyweight) + '" placeholder="kg (opcional)"></label></div>' +
+      '<p class="group-foot">Opcionales. La edad solo se usa como franja (p. ej. 30–39) en el AI Coach; el nombre, el peso y la altura nunca se envían al modelo.</p>';
     h += '<div class="group-label">Objetivo</div>' + fGoal('prof', p);
     h += '<div class="group-label">Experiencia</div>' + fLevel('prof', p);
     h += '<div class="group-label">Disponibilidad</div><div class="card">' + fDays('prof', p) + '<div class="field-label mt16">Duración de cada sesión</div>' + fMinutes('prof', p) + '</div>';
     h += '<div class="group-label">Equipamiento</div>' + fEquipment('prof', p);
-    h += '<div class="group-label">Lesiones o limitaciones</div><div class="card">' + fInjuries('prof', p) + '</div>';
+    h += '<div class="group-label">Grupos musculares prioritarios</div><div class="card">' + fChips('prof', 'priorityMuscles', window.Analysis.MUSCLES, p) + '</div>';
+    h += '<div class="group-label">Preferencias de entrenamiento</div><div class="card">' + fChips('prof', 'preferences', window.Analysis.PREFERENCES, p) + '</div>';
+    h += '<div class="group-label">Lesiones o limitaciones</div><div class="card">' + fInjuries('prof', p) +
+      '<label class="list-item" style="padding:12px 0 0;border:0"><span class="title">Compartir con el AI Coach</span><span class="switch"><input type="checkbox" data-a="toggleBool" data-d="prof" data-k="shareLimitationsWithAI"' + (p.shareLimitationsWithAI ? ' checked' : '') + '><span></span></span></label>' +
+      '<p class="xs muted" style="margin:6px 0 0">Son datos de salud: solo se envían al entrenador si activas esta opción. El AI Coach no diagnostica lesiones; ante dolor o síntomas consulta a un profesional sanitario.</p></div>';
     h += '<button class="btn primary block big mt24" data-a="saveProfile"' + (dirty ? '' : ' disabled') + '>' + (dirty ? 'Guardar cambios' : 'Sin cambios') + '</button>';
     if (dirty) h += '<button class="btn plain block mt8" data-a="resetProfile">Descartar cambios</button>';
 
@@ -791,10 +852,63 @@
     h += '<div class="group-label">Datos</div><div class="list"><button class="list-item" data-a="export"><span class="title">' + (window.FORJA_EMBEDDED ? 'Copiar copia de seguridad' : 'Exportar copia (JSON)') + '</span><span class="chev">›</span></button>' +
       '<button class="list-item" data-a="loadDemoConfirm"><span class="title">Cargar datos de ejemplo</span><span class="chev">›</span></button>' +
       '<button class="list-item" data-a="wipe"><span class="title down">Borrar todos los datos</span></button></div>' +
-      '<p class="group-foot">Tus datos se guardan solo en este dispositivo. ' + S.sessions.length + ' sesiones registradas.</p>' +
+      '<p class="group-foot">' + (Cloud && Cloud.signedIn ? 'Tus datos se guardan en este dispositivo y en tu cuenta. ' : 'Tus datos se guardan solo en este dispositivo. ') + S.sessions.length + ' sesiones registradas.</p>' +
       '<p class="xs muted mt24" style="text-align:center">Forja · prototipo 1.0 · funciona sin conexión</p>';
     return h + '</div>';
   };
+
+  function accountSection() {
+    if (!Cloud) return '';
+    if (!Cloud.signedIn) {
+      return '<div class="group-label">Cuenta</div><div class="card"><div class="row" style="gap:12px;align-items:flex-start"><div class="grow"><div style="font-weight:600">Crea tu cuenta (opcional)</div>' +
+        '<p class="small muted" style="margin:4px 0 0">Guarda una copia de tus entrenamientos y activa el AI Coach. Sin cuenta, la app funciona igual en este dispositivo.</p></div></div>' +
+        '<button class="btn primary block mt12" data-a="openAuth" data-v="signup">Crear cuenta</button><button class="btn plain block mt8" data-a="openAuth" data-v="signin">Ya tengo cuenta</button>' +
+        '<button class="btn secondary sm mt12" data-a="showPrivacy">Cómo se tratan tus datos</button></div>';
+    }
+    const sy = ui.sync || (S.sync.lastAt ? { at: S.sync.lastAt } : {});
+    let status;
+    if (S.demo) status = 'Los datos de ejemplo no se sincronizan.';
+    else if (sy.busy) status = '<span class="spinner"></span> Sincronizando…';
+    else if (sy.error) status = '<span class="down">' + esc(sy.error) + '</span>';
+    else if (sy.at) status = 'Sincronizado ' + fmtAgo(sy.at) + '.';
+    else status = 'Pendiente de sincronizar.';
+    return '<div class="group-label">Cuenta</div><div class="list">' +
+      '<div class="list-item"><span class="title">Correo</span><span class="detail" style="max-width:62%;overflow:hidden;text-overflow:ellipsis">' + esc((Cloud.user && Cloud.user.email) || '…') + '</span></div>' +
+      '<button class="list-item" data-a="syncNow"' + (sy.busy || S.demo ? ' disabled' : '') + '><span class="title">Sincronizar ahora</span><span class="chev">›</span></button>' +
+      '<button class="list-item" data-a="showPrivacy"><span class="title">Cómo se tratan tus datos</span><span class="chev">›</span></button>' +
+      '<button class="list-item" data-a="signOut"><span class="title">Cerrar sesión</span></button>' +
+      '<button class="list-item" data-a="deleteAccount"><span class="title down">Eliminar cuenta y datos de la nube</span></button></div>' +
+      '<p class="group-foot">' + status + '</p>';
+  }
+  function fmtAgo(t) {
+    const m = Math.round((Date.now() - t) / 60000);
+    if (m < 1) return 'ahora mismo'; if (m < 60) return 'hace ' + m + ' min';
+    const h = Math.round(m / 60); if (h < 24) return 'hace ' + h + ' h';
+    return 'el ' + fmtDateShort(new Date(t));
+  }
+  function authSheet() {
+    const a = ui.auth, up = a.mode === 'signup';
+    let h = '<div class="navbar"><button class="nav-btn" data-a="closeSheet">Cancelar</button><div class="nav-title">' + (up ? 'Crear cuenta' : 'Entrar') + '</div><span style="min-width:72px"></span></div>';
+    if (a.sent) {
+      return h + '<div class="empty"><div class="art">✉︎</div><h2>Revisa tu correo</h2><p>Hemos enviado un enlace a <b>' + esc(a.email) + '</b>. Ábrelo en este dispositivo para confirmar la cuenta y vuelve aquí para entrar.</p></div>' +
+        '<button class="btn primary block big" data-a="authMode" data-v="signin">Ya lo he confirmado: entrar</button>';
+    }
+    h += '<label class="field-label mt16" for="au-email">Correo electrónico</label><input id="au-email" class="field" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" data-bind="auth.email" value="' + esc(a.email) + '">' +
+      '<label class="field-label mt16" for="au-pw">Contraseña</label><input id="au-pw" class="field" type="password" autocomplete="' + (up ? 'new-password' : 'current-password') + '" data-bind="auth.password" value="' + esc(a.password) + '"' + (up ? ' placeholder="Mínimo 8 caracteres"' : '') + '>';
+    if (up) h += '<label class="list-item" style="padding:16px 0 0;border:0;align-items:flex-start"><span class="switch" style="margin-right:12px"><input type="checkbox" data-a="authAccept"' + (a.accept ? ' checked' : '') + '><span></span></span><span class="small">He leído <button class="link" data-a="showPrivacy">cómo se tratan mis datos</button> y acepto que mis entrenamientos y mi perfil se guarden en mi cuenta.</span></label>';
+    if (a.error) h += '<div class="notice error mt16"><span class="ic">!</span><span>' + esc(a.error) + '</span></div>';
+    h += '<button class="btn primary block big mt16" data-a="authGo"' + (a.busy ? ' disabled' : '') + '>' + (a.busy ? '<span class="spinner"></span> Un momento…' : up ? 'Crear cuenta' : 'Entrar') + '</button>' +
+      '<button class="btn plain block mt8" data-a="authMode" data-v="' + (up ? 'signin' : 'signup') + '">' + (up ? 'Ya tengo cuenta' : 'Crear una cuenta nueva') + '</button>';
+    return h;
+  }
+  function privacySheet() {
+    return '<div class="navbar"><span style="min-width:72px"></span><div class="nav-title">Tus datos</div><button class="nav-btn strong" data-a="closeSheet">OK</button></div>' +
+      '<div class="card mt12"><h3 style="margin:0 0 6px">Sin cuenta</h3><p class="small" style="margin:0">Todo se guarda solo en este dispositivo. No se envía nada a ningún servidor.</p></div>' +
+      '<div class="card mt12"><h3 style="margin:0 0 6px">Con cuenta</h3><p class="small" style="margin:0">Tu correo, tu perfil de entrenamiento, tu plan y tus entrenamientos se guardan en una base de datos alojada en la Unión Europea (' + esc(Cloud ? Cloud.region : 'UE') + '). Cada cuenta solo puede acceder a sus propios datos. Se usan únicamente para que la app funcione: sin publicidad y sin cederlos a terceros.</p></div>' +
+      '<div class="card mt12"><h3 style="margin:0 0 6px">AI Coach</h3><p class="small" style="margin:0">Solo cuando tú lo usas, el servidor calcula tus estadísticas y envía al modelo de IA (Google Gemini) un resumen sin nombre, correo, peso ni altura; la edad, solo como franja. Tus lesiones o limitaciones solo se incluyen si lo permites en el perfil. En la versión gratuita de Gemini, Google puede usar ese contenido para mejorar sus productos. Te lo pediremos expresamente antes del primer uso.</p></div>' +
+      '<div class="card mt12"><h3 style="margin:0 0 6px">Tus derechos</h3><p class="small" style="margin:0">Puedes exportar tus datos (Perfil › Exportar copia), corregirlos en cualquier momento y eliminar tu cuenta con todos sus datos de la nube desde Perfil › Cuenta.</p></div>' +
+      '<p class="xs muted mt16">Forja es un asistente general de entrenamiento, no un servicio sanitario. Ante dolor, lesiones o síntomas, consulta a un profesional.</p>';
+  }
 
   // ---------- Hojas ----------
   function adjustSheet() {
@@ -943,7 +1057,9 @@
       A.loadDemo();
     },
     wipe: async () => {
-      if (!(await confirmDialog('¿Borrar todos los datos?', 'Se eliminarán tu perfil, tu plan y ' + S.sessions.length + ' sesiones. No se puede deshacer.', 'Borrar todo', true))) return;
+      const cloud = Cloud && Cloud.signedIn;
+      if (!(await confirmDialog('¿Borrar los datos de este dispositivo?', 'Se eliminarán tu perfil, tu plan y ' + S.sessions.length + ' sesiones de este dispositivo. No se puede deshacer.' + (cloud ? ' Se cerrará la sesión y tu copia en la nube se mantendrá; para borrarla, elimina tu cuenta.' : ''), 'Borrar todo', true))) return;
+      if (cloud) await Cloud.signOut();
       S = hydrate(emptyState()); save(); ui.onb = { step: 0, draft: defaultDraft(), busy: false, error: null }; ui.stack = []; ui.tab = 'hoy'; render({ top: true }); toast('Datos borrados');
     },
 
@@ -955,6 +1071,39 @@
       if (k === 'days') d[k].sort((a, b) => a - b);
       rerender();
     },
+    // Cuenta
+    openAuth: el => { ui.auth = { mode: el.dataset.v, email: (ui.auth && ui.auth.email) || '', password: '', accept: false, busy: false, error: null, sent: false }; openSheet(authSheet, { full: true }); },
+    authMode: el => { Object.assign(ui.auth, { mode: el.dataset.v, error: null, sent: false, password: '' }); renderSheet(); },
+    authAccept: el => { ui.auth.accept = !!el.checked; },
+    authGo: async () => {
+      const a = ui.auth; a.error = null;
+      const email = (a.email || '').trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { a.error = 'Revisa el correo electrónico.'; return renderSheet(); }
+      if (a.mode === 'signup' && (a.password || '').length < 8) { a.error = 'La contraseña debe tener al menos 8 caracteres.'; return renderSheet(); }
+      if (!a.password) { a.error = 'Escribe tu contraseña.'; return renderSheet(); }
+      if (a.mode === 'signup' && !a.accept) { a.error = 'Para crear la cuenta tienes que aceptar el tratamiento de tus datos.'; return renderSheet(); }
+      a.busy = true; renderSheet();
+      try {
+        if (a.mode === 'signup') {
+          const r = await Cloud.signUp(email, a.password);
+          if (!r.confirmed) { a.busy = false; a.sent = true; a.email = email; a.password = ''; return renderSheet(); }
+        } else await Cloud.signIn(email, a.password);
+        a.password = ''; closeSheet(); toast('Sesión iniciada', 'success'); render(); syncNow(false);
+      } catch (e) { a.busy = false; a.error = e.message; renderSheet(); }
+    },
+    syncNow: () => syncNow(true),
+    showPrivacy: () => { if (ui.sheet && ui.auth && ui.sheet.render === authSheet) { ui.returnTo = authSheet; } openSheet(privacySheet, { full: true }); },
+    signOut: async () => {
+      if (!(await confirmDialog('¿Cerrar sesión?', 'Tus datos siguen en este dispositivo y en tu cuenta. El AI Coach no estará disponible hasta que vuelvas a entrar.', 'Cerrar sesión'))) return;
+      await Cloud.signOut(); ui.sync = null; render(); toast('Sesión cerrada');
+    },
+    deleteAccount: async () => {
+      if (!(await confirmDialog('¿Eliminar tu cuenta?', 'Se borrarán de forma permanente tu cuenta y todos tus datos de la nube (perfil, plan, entrenamientos y uso del AI Coach). Los datos de este dispositivo se mantienen. No se puede deshacer.', 'Eliminar cuenta', true))) return;
+      toast('Eliminando cuenta…');
+      try { await Cloud.coach('delete_account'); await Cloud.signOut(); S.sync = { sent: {}, deleted: [] }; save(); ui.sync = null; render(); toast('Cuenta y datos de la nube eliminados', 'success'); }
+      catch (e) { toast('No se pudo eliminar la cuenta: ' + e.message, 'error'); }
+    },
+    toggleBool: el => { const d = draftOf(el.dataset.d); d[el.dataset.k] = !!el.checked; rerender(); },
     equipPreset: el => {
       const d = draftOf(el.dataset.d);
       d.equipment = { full: ['barra', 'mancuernas', 'maquinas', 'poleas', 'banco', 'dominadas'], home: ['mancuernas', 'banco'], none: [] }[el.dataset.v];
@@ -1041,6 +1190,7 @@
     deleteSession: async el => {
       const s = S.sessions.find(x => x.id === el.dataset.v);
       if (!(await confirmDialog('¿Eliminar esta sesión?', s.title + ' del ' + fmtDateShort(s.date) + '. Tus récords y gráficos se recalcularán. No se puede deshacer.', 'Eliminar', true))) return;
+      if (S.sync.sent[s.id]) S.sync.deleted.push(s.id);
       S.sessions = S.sessions.filter(x => x.id !== s.id); save(); back(); toast('Sesión eliminada');
     },
 
@@ -1049,6 +1199,9 @@
     saveProfile: async () => {
       const p = ui.profileDraft; p.name = (p.name || '').trim();
       if (p.bodyweight !== '' && !(num(p.bodyweight) > 20 && num(p.bodyweight) < 400)) return toast('Revisa el peso corporal (entre 20 y 400 kg).', 'error');
+      if (p.age !== '' && !(Number.isInteger(num(p.age)) && num(p.age) >= 14 && num(p.age) <= 100)) return toast('Revisa la edad (entre 14 y 100 años).', 'error');
+      if (p.heightCm !== '' && !(num(p.heightCm) >= 100 && num(p.heightCm) <= 250)) return toast('Revisa la altura (entre 100 y 250 cm).', 'error');
+      p.age = p.age === '' ? '' : num(p.age); p.heightCm = p.heightCm === '' ? '' : num(p.heightCm);
       const errs = C.validateProfile(p); if (errs.length) return toast(errs[0], 'error');
       const keys = ['goal', 'level', 'days', 'minutes', 'equipment', 'injuries'];
       const affects = keys.some(k => JSON.stringify(p[k]) !== JSON.stringify(S.profile[k]));
@@ -1113,6 +1266,7 @@
       const [d, k] = el.dataset.bind.split('.');
       if (d === 'settings') { S.settings[k] = el.value.trim(); ui.serviceTest = null; save(); return; }
       if (d === 'adj' && k === 'reason') { ui.adj.reason = el.value; return; }
+      if (d === 'auth') { ui.auth[k] = el.value; return; }
       draftOf(d)[k] = el.value;
       if (d === 'prof') { // actualizar el botón de guardar sin re-renderizar
         const b = document.querySelector('[data-a="saveProfile"]');
@@ -1141,6 +1295,13 @@
   // ---------- Arranque ----------
   if (S.onboarded && S.active) ui.workoutOpen = true;
   render({ top: true });
+  if (Cloud) {
+    const back = Cloud.handleRedirect();
+    if (back && back.error) toast('No se pudo confirmar la cuenta: ' + back.error, 'error');
+    else if (back) Cloud.loadUser().then(() => { toast('Cuenta confirmada. ¡Bienvenido!', 'success'); render(); syncNow(false); }).catch(e => toast(e.message, 'error'));
+    else if (Cloud.signedIn) syncNow(false);
+    window.addEventListener('online', () => scheduleSync());
+  }
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
   window.__forja = { get state() { return S; }, ui, render }; // para pruebas

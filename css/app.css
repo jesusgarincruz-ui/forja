@@ -331,3 +331,5 @@ textarea.field { min-height: 88px; resize: vertical; line-height: 1.4; }
 .stepper button { width: 48px; height: 44px; font-size: 24px; font-weight: 500; color: var(--accent-ink); }
 .stepper button:active { background: var(--fill-2); }
 .step-val { min-width: 52px; text-align: center; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* Enlace dentro de texto (p. ej. aviso de privacidad) */
+button.link { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: var(--accent-ink); text-decoration: underline; cursor: pointer; min-height: 0; }
